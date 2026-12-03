@@ -9256,7 +9256,7 @@ body.landing-v218 .hero-stage .campaign-placeholder {
 }
 
 /* Shorter wide banner preview; keep artwork proportional rather than stretching. */
-body.landing-v218 .hero-stage #campaignImg {
+body.landing-v218 .hero-stage #campaignImg:not(.campaign-img-fallback) {
     height: auto;
     aspect-ratio: 8/3;
     object-fit: cover;

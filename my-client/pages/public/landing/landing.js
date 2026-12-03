@@ -114,11 +114,16 @@
         }
         async function loadBanners() {
             const imgEl = $('#campaignImg');
-            if (!imgEl) return;
+            const stageEl = $('#campaignStage');
+            if (!imgEl || !stageEl) return;
             const campaignEl = imgEl.closest('.campaign');
-            const stageEl = $('#campaignStage') || imgEl.parentElement;
-            const fallbackSlide = {src:'/assets/images/landing-v218/pet-taxi-clean.webp',name:'Pet Taxi — Đồng hành cùng bé',link:'/booking?service=TXI01'};
-            let slides = [];
+            const fallbackSlide = {
+                src: '/assets/images/landing-v218/ciao-churu-banner.webp',
+                name: 'Súp thưởng Ciao Churu',
+                link: '/shop',
+                buttonText: 'Xem thêm ↗'
+            };
+            const slides = [];
             try {
                 const data = await window.DataLoader.loadHomeBanners();
                 const now = Date.now();
@@ -150,27 +155,42 @@
                 }
             } catch (_) {}
 
-            if (!slides.length) {
-                slides = [fallbackSlide];
-            }
-
             if (campaignEl) campaignEl.classList.remove('is-loading');
             if (!grid.isConnected) return;
 
             const prev = $('#prevSlide'), next = $('#nextSlide');
             const total = slides.length;
+            const cta = $('.book-inline');
 
-            if (total === 1) {
-                const s = slides[0];
-                imgEl.src = s.src;
-                if (s.srcset) imgEl.srcset = s.srcset;
-                imgEl.alt = s.name;
-                $('#slideName').textContent = s.name;
-                $('#slideNum').textContent = '01';
-                $('#slidePager').textContent = '01 / 01';
-                $('.book-inline').href = s.link;
-                $('.book-inline').textContent = s.link.startsWith('/booking') ? 'Đặt lịch ngay ↗' : 'Khám phá dịch vụ ↗';
+            function renderFooter(slide, index, count) {
+                const number = String(index + 1).padStart(2, '0');
+                $('#slideName').textContent = slide.name;
+                $('#slideNum').textContent = number;
+                $('#slidePager').textContent = `${number} / ${String(count).padStart(2, '0')}`;
+                cta.href = slide.link;
+                cta.textContent = slide.buttonText || (slide.link.startsWith('/booking') ? 'Đặt lịch ngay ↗' : 'Khám phá dịch vụ ↗');
+            }
+
+            function showSingleSlide(slide) {
+                const link = document.createElement('a');
+                link.href = slide.link;
+                link.style.display = 'block';
+                link.append(imgEl);
+                stageEl.replaceChildren(link);
+                imgEl.alt = slide.name;
+                imgEl.classList.toggle('campaign-img-fallback', slide === fallbackSlide);
+                if (slide.srcset) imgEl.srcset = slide.srcset;
+                else imgEl.removeAttribute('srcset');
+                imgEl.src = slide.src;
+                renderFooter(slide, 0, 1);
                 [prev, next].forEach(b => { b.hidden = false; b.disabled = true; });
+            }
+
+            if (total < 2) {
+                if (total === 1) {
+                    imgEl.addEventListener('error', () => showSingleSlide(fallbackSlide), { once: true });
+                }
+                showSingleSlide(slides[0] || fallbackSlide);
                 return;
             }
 
@@ -186,13 +206,12 @@
                 <div class="campaign-slider-track" id="campaignTrack" style="transform: translate3d(-100%, 0, 0);">
                     ${items.map((item, idx) => `
                         <div class="campaign-slide" data-slide-index="${idx}">
-                            <a href="${item.link}" tabindex="-1">
+                            <a href="${esc(item.link)}" tabindex="-1">
                                 <img ${idx === 1 ? 'id="campaignImg"' : ''}
-                                     src="${item.src}"
+                                     src="${esc(item.src)}"
                                      alt="${esc(item.name)}"
                                      class="campaign-img"
                                      fetchpriority="${idx === 1 ? 'high' : 'auto'}"
-                                     onerror="this.onerror=null;this.src='/assets/images/landing-v218/pet-taxi-clean.webp';"
                                      decoding="async">
                             </a>
                         </div>
@@ -201,6 +220,27 @@
             `;
 
             const track = stageEl.querySelector('#campaignTrack');
+            const images = [...track.querySelectorAll('img')];
+            const failedSlides = new Set();
+            images.forEach((image, index) => image.addEventListener('error', () => {
+                const slide = items[index];
+                if (failedSlides.has(slide)) return;
+                failedSlides.add(slide);
+                if (failedSlides.size === total) {
+                    stopAutoplay();
+                    showSingleSlide(fallbackSlide);
+                    return;
+                }
+                // Update the original slide and any copy used to loop the carousel.
+                images.forEach((candidate, position) => {
+                    if (items[position] !== slide) return;
+                    candidate.parentElement.href = fallbackSlide.link;
+                    candidate.alt = fallbackSlide.name;
+                    candidate.classList.add('campaign-img-fallback');
+                    candidate.src = fallbackSlide.src;
+                });
+                updateFooter();
+            }, { once: true }));
 
             function getRealIndex() {
                 if (trackPos <= 0) return total - 1;
@@ -210,13 +250,8 @@
 
             function updateFooter() {
                 const realIdx = getRealIndex();
-                const row = slides[realIdx];
-                if (!row) return;
-                $('#slideName').textContent = row.name;
-                $('#slideNum').textContent = String(realIdx + 1).padStart(2, '0');
-                $('#slidePager').textContent = `${String(realIdx + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
-                $('.book-inline').href = row.link;
-                $('.book-inline').textContent = row.link.startsWith('/booking') ? 'Đặt lịch ngay ↗' : 'Khám phá dịch vụ ↗';
+                const slide = slides[realIdx];
+                renderFooter(failedSlides.has(slide) ? fallbackSlide : slide, realIdx, total);
             }
 
             function moveTo(pos, animated = true) {
@@ -232,13 +267,13 @@
             }
 
             function goNext() {
-                if (isAnimating) return;
+                if (isAnimating || !track.isConnected) return;
                 moveTo(trackPos + 1, true);
                 restartAutoplay();
             }
 
             function goPrev() {
-                if (isAnimating) return;
+                if (isAnimating || !track.isConnected) return;
                 moveTo(trackPos - 1, true);
                 restartAutoplay();
             }
@@ -253,7 +288,7 @@
             });
 
             function startAutoplay() {
-                if (autoplayTimer) return;
+                if (autoplayTimer || !track.isConnected) return;
                 autoplayTimer = setInterval(() => {
                     if (document.visibilityState !== 'hidden') {
                         goNext();
