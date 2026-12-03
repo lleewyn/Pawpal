@@ -3,9 +3,17 @@
     'use strict';
     if (window.pawpalHomeV218Ready) return;
     window.pawpalHomeV218Ready = true;
+    let landingScrollFrame;
     function init() {
         const root = document.querySelector('body.landing-v218 main');
-        if (!root) return;
+        if (!root) {
+            if (window.__pawpalLandingLenis) {
+                cancelAnimationFrame(landingScrollFrame);
+                window.__pawpalLandingLenis.destroy();
+                delete window.__pawpalLandingLenis;
+            }
+            return;
+        }
         const grid = root.querySelector('#home-services');
         if (!grid || grid.dataset.homeReady) return;
         grid.dataset.homeReady = 'true';
@@ -362,7 +370,7 @@
 
         // Smooth inertia scroll (Lenis) + subtle below-the-fold reveal
         const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-        if (!reduceMotion && typeof window.Lenis === 'function' && !window.__pawpalLandingLenis) {
+        if (!reduceMotion && typeof window.Lenis === 'function' && !window.__pawpalLandingLenis && !window.__pawpalMainLenis) {
             try {
                 const lenis = new window.Lenis({
                     duration: 1.05,
@@ -374,12 +382,10 @@
                 });
                 window.__pawpalLandingLenis = lenis;
                 const raf = time => {
-                    if (document.body.classList.contains('landing-v218')) {
-                        lenis.raf(time);
-                    }
-                    requestAnimationFrame(raf);
+                    lenis.raf(time);
+                    landingScrollFrame = requestAnimationFrame(raf);
                 };
-                requestAnimationFrame(raf);
+                landingScrollFrame = requestAnimationFrame(raf);
             } catch (_) {}
         }
 
