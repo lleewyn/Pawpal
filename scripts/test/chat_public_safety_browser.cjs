@@ -1,0 +1,261 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { mkdir, writeFile } = require('node:fs/promises');
+const path = require('node:path');
+const { once } = require('node:events');
+const express = require('express');
+const { chromium } = require(process.env.PAWPAL_PLAYWRIGHT_MODULE || 'playwright');
+const { createHandler, createGenerator } = require('../../api/admin-chat.js');
+const { fold } = require('../../my-server/scripts/api/chat_public_signals.js');
+
+const output = path.resolve(process.env.PAWPAL_CHAT_SCREENSHOTS || 'artifacts/chatbot-audit');
+const clientRoot = path.resolve(__dirname, '../../my-client');
+const testToken = 'pawpal-browser-member';
+const brokenOutputTest = 'Quy định chung chưa phân loại';
+const live = process.argv.includes('--live');
+const spaFollowupOnly = process.argv.includes('--spa-followup');
+
+async function liveSources() {
+    require('dotenv').config({ quiet: true });
+    const { PAWPAL_ADMIN_SUPABASE_URL, PAWPAL_ADMIN_SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY } = process.env;
+    assert.ok(PAWPAL_ADMIN_SUPABASE_URL && PAWPAL_ADMIN_SUPABASE_SERVICE_ROLE_KEY && GEMINI_API_KEY, 'Live test requires Supabase and Gemini configuration');
+    const { createClient } = require('@supabase/supabase-js');
+    const db = createClient(PAWPAL_ADMIN_SUPABASE_URL, PAWPAL_ADMIN_SUPABASE_SERVICE_ROLE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
+    const rules = await db.rpc('read_public_chat_rules').abortSignal(AbortSignal.timeout(10000));
+    assert.ok(!rules.error, 'Could not read chatbot rules');
+    const faq = await db.from('chatbot_knowledge_faq').select('question,answer,keywords')
+        .eq('is_active', true).or('question.ilike.%sấy%,question.ilike.%hợp tác%,question.ilike.%chuẩn bị%,question.ilike.%đặt lịch%,question.ilike.%cắt tỉa%')
+        .order('priority', { ascending: false }).limit(24).abortSignal(AbortSignal.timeout(10000));
+    assert.ok(!faq.error && faq.data.length, 'Could not read a bounded set of public FAQs');
+    const request = createGenerator({ serviceClient: { rpc: async () => ({ data: { configured: false } }) } });
+    const calls = [];
+    return {
+        rules: rules.data, calls,
+        async generate(...args) {
+            if (calls.length >= (spaFollowupOnly ? 2 : 5)) throw Error('browser_model_budget');
+            calls.push(args[3]?.audience);
+            return request(...args).catch(error=>{
+                console.error(`Gemini ${args[3]?.audience}: ${error.message}`);
+                throw error;
+            });
+        },
+        search(query) {
+            const terms = fold(query).split(/\W+/).filter(word => word.length >= 3 && !['pawpal', 'minh', 'khong', 'duoc'].includes(word));
+            return faq.data.map(row => ({ row, score: terms.filter(word => fold(row.question + ' ' + (row.keywords || []).join(' ')).includes(word)).length }))
+                .filter(({ row, score }) => score > 0 && row.question.length <= 300 && row.answer?.length <= 1600)
+                .sort((a, b) => b.score - a.score).slice(0, 5).map(({ row }) => ({ question: row.question, answer: row.answer, complete: true }));
+        },
+        catalog(name, args) {
+            assert.ok(['read_public_guest_advice', 'read_public_chat_catalog'].includes(name));
+            return db.rpc(name, args).abortSignal(AbortSignal.timeout(10000));
+        }
+    };
+}
+
+// The browser uses the real website and public gateway. Only storage and Auth use fixtures.
+function testService(sources) {
+    const conversations = new Map();
+    const guestId = randomUUID(), memberId = randomUUID();
+    const rules = sources?.rules || {
+        profanity: [],
+        sentiment: [{ tier_level: 6, trigger_pattern: 'khó thở, co giật, chảy máu' }]
+    };
+    return {
+        auth: {
+            async getUser(token) {
+                return { data: { user: token === testToken ? { id: memberId } : null } };
+            }
+        },
+        from(table) {
+            const filters = {};
+            const query = {
+                select: () => query,
+                eq(key, value) { filters[key] = value; return query; },
+                is: () => query,
+                gt: () => query,
+                async maybeSingle() {
+                    if (table === 'guest_session') return { data: { id: guestId } };
+                    if (table === 'customer') return { data: { id: memberId } };
+                    if (table === 'chat_conversation') return { data: conversations.get(filters.id) };
+                    assert.equal(table, 'chat_message');
+                    return { data: null };
+                }
+            };
+            return query;
+        },
+        async rpc(name, args) {
+            if (name === 'public_chat_membership') return { data: args.p_auth === memberId };
+            if (name === 'open_public_chat') {
+                const id = args.p_id;
+                conversations.set(id, { id, customer_id: args.p_customer, guest_session_id: args.p_customer ? null : guestId, status: 'bot_handling', updated_at: new Date().toISOString(), messages: [] });
+                return { data: id };
+            }
+            if (name === 'read_public_chat_rules') return { data: rules };
+            if (name === 'list_chat_media') return { data: [] };
+            if (sources && ['read_public_guest_advice', 'read_public_chat_catalog'].includes(name)) return sources.catalog(name, args);
+            const chat = conversations.get(args.p_conversation);
+            assert.ok(chat, name);
+            if (name === 'read_public_guest_seed') {
+                const recent_questions = chat.messages.filter(row => row.sender_type !== 'bot').slice(0, 4).map(row => row.content);
+                return { data: { ...rules, recent_questions } };
+            }
+            if (name === 'search_public_chat_context') {
+                const faq = sources ? sources.search(args.p_question) : args.p_question === brokenOutputTest ?
+                    [{ question: 'Quy định chung', answer: 'PawPal cung cấp thông tin công khai.', complete: true }] : [];
+                return { data: { faq, recent: chat.messages.slice(0, 8), incomplete: false } };
+            }
+            if (name === 'read_public_chat_page') return { data: { messages: chat.messages, hasMore: false } };
+            assert.equal(name, 'post_public_chat_message_media');
+            const at = Math.max(Date.now(), Date.parse(chat.updated_at) + 1);
+            const userAt = new Date(at).toISOString(), replyAt = new Date(at + 1).toISOString();
+            chat.messages.unshift({ id: args.p_id, sender_type: chat.customer_id ? 'customer' : 'guest', content: args.p_content, created_at: userAt });
+            if (args.p_reply) chat.messages.unshift({ id: randomUUID(), sender_type: 'bot', content: args.p_reply, created_at: replyAt });
+            chat.updated_at = args.p_reply ? replyAt : userAt;
+            if (args.p_handover) chat.status = 'waiting_agent';
+            return { data: {} };
+        }
+    };
+}
+
+async function send(page, question, expected) {
+    const replies = page.locator('#fabChatMessages .fab-chat-bubble--bot:not(#fabStreamPreview)');
+    const count = await replies.count();
+    await page.locator('#fabChatInput').fill(question);
+    await page.locator('#fabChatSend').click();
+    const reply = replies.nth(count);
+    await reply.waitFor({ timeout: live ? 28000 : 8000 }).catch(async error => {
+        throw new Error(`Chat did not render a reply for ${question}: ${await page.locator('#fabChatStatus').innerText()}`, { cause: error });
+    });
+    await page.waitForFunction(() => !document.getElementById('fabChatSend').disabled ||
+        document.getElementById('fabChatStatus').textContent.includes('Đang chờ nhân viên'));
+    if (expected) assert.match(await reply.innerText(), expected);
+    return reply;
+}
+
+async function main() {
+    await mkdir(output, { recursive: true });
+    const sources = live ? await liveSources() : null;
+    const app = express();
+    app.use(express.json());
+    app.post('/api/admin-chat', createHandler({ serviceClient: testService(sources), enableIntentUnderstanding: live, generateReply: sources?.generate || (async question => {
+        assert.equal(question, brokenOutputTest);
+        return '{"reply":"PawPal đã đặt lịch với giá 900.000 đ."';
+    }) }));
+    app.use(express.static(clientRoot));
+    app.get('/', (_req, res) => res.sendFile(path.join(clientRoot, 'pages/public/landing/landing.html')));
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    let browser, sequence = 0;
+    async function openChat({ member = false, mobile = false } = {}) {
+        const context = await browser.newContext({ viewport: mobile ? { width: 430, height: 932 } : { width: 1440, height: 980 }, extraHTTPHeaders: { 'x-real-ip': `192.0.2.${++sequence}` } });
+        await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+        await context.route('**/scripts/api/supabase-client.js*', route => route.fulfill({
+            contentType: 'application/javascript',
+            body: `window.getSupabaseClient=()=>({auth:{getSession:async()=>({data:{session:${member ? JSON.stringify({ access_token: testToken, user: { id: 'browser-member' } }) : 'null'}}}),onAuthStateChange(){}}});`
+        }));
+        const page = await context.newPage();
+        await page.goto(origin, { waitUntil: 'domcontentloaded' });
+        await page.locator('#fabAiBtn').click();
+        if (!mobile) await page.locator('#fabChatExpand').click();
+        await page.locator('#fabChatInput').waitFor();
+        return page;
+    }
+
+    try {
+        browser = await chromium.launch({ channel: process.env.PAWPAL_BROWSER_CHANNEL || 'chrome', headless: true });
+        if (live) {
+            const transcripts = [];
+            const cases = [
+                ['gemini-khach-vang-lai', false, ['Mèo nhà mình sợ tiếng máy sấy. Nếu bé hoảng giữa buổi spa thì bên bạn làm thế nào?', 'Vậy nếu bé vẫn hoảng thì sao?', 'Phương án tiếp theo là gì?']],
+                ['gemini-thanh-vien', true, ['Bé mèo nhà mình sợ tiếng máy sấy ở spa.', 'Nếu không thể tiếp tục thì sao?']],
+                ['dat-lich-va-hoi-gia', false, ['Mình muốn đặt lịch tắm cho mèo 5kg cuối tuần và hỏi thêm giá cắt tỉa.']],
+                ['gemini-hieu-cach-noi-tu-nhien', false, ['Làm gọn bộ lông cho mèo 5kg thì phí bao nhiêu?']]
+            ];
+            for (const [name, member, questions] of (spaFollowupOnly ? cases.slice(0, 1) : cases)) {
+                const page = await openChat({ member });
+                const turns = [];
+                for (const question of questions) {
+                    const before = sources.calls.length;
+                    const answer = await send(page, question);
+                    const reply = await answer.locator('.fab-message-content').innerText(), model = sources.calls.slice(before);
+                    if (name === 'dat-lich-va-hoi-gia') {
+                        assert.match(reply, /Giá cắt tỉa cho mèo 5 kg/);
+                        assert.match(reply, /đặt lịch tắm cuối tuần/);
+                        assert.equal(await answer.locator('a').count(), 1);
+                        assert.doesNotMatch(reply, /cận trên|0–99/);
+                    }
+                    if (name === 'gemini-hieu-cach-noi-tu-nhien') {
+                        assert.deepEqual(model, ['customer_intent']);
+                        assert.match(reply, /Giá cắt tỉa cho mèo 5 kg/);
+                        assert.doesNotMatch(reply, /cận trên|0–99/);
+                        assert.equal(await answer.locator('a').count(), 1);
+                    }
+                    if (question === 'Phương án tiếp theo là gì?') {
+                        assert.deepEqual(model, []);
+                        assert.match(reply, /sấy/iu);
+                        assert.match(reply, /(?:hỏi|trao đổi)\b[^.!?]{0,85}(?:nhân viên|PawPal)|hỏi (?:xem )?có (?:thể |cách )/iu);
+                        assert.doesNotMatch(reply, /đã chuyển|cam kết hoàn|hoàn tiền cho bạn|để (?:họ|nhân viên) điều chỉnh/iu);
+                    } else if (turns.length) {
+                        assert.doesNotMatch(reply, /^(?:PawPal hiểu|Bạn yên tâm|Mình hiểu)/u);
+                        assert.match(reply, /(?:trao đổi|bàn bạc|thảo luận|trao đổi lại)\s+(?:trực tiếp\s+)?(?:thêm\s+)?với bạn/iu);
+                    }
+                    turns.push({ question, reply, model });
+                }
+                await page.screenshot({ path: path.join(output, `${name}.png`) });
+                await page.context().close();
+                transcripts.push({ name, turns });
+            }
+            assert.ok(sources.calls.includes('customer'), 'Browser suite did not call Gemini for a customer reply');
+            await writeFile(path.join(output, 'browser-transcripts.json'), JSON.stringify(transcripts, null, 2) + '\n');
+            console.log(JSON.stringify(transcripts));
+            return;
+        }
+        const triage = await openChat();
+        const negative = await send(triage, 'Bé không khó thở. PawPal bán gì?', /Bạn cần thức ăn/);
+        assert.doesNotMatch(await negative.innerText(), /liên hệ ngay bác sĩ thú y/);
+        await send(triage, 'Bé không co giật, nhưng đang thở gấp.', /Bạn hãy liên hệ ngay bác sĩ thú y/);
+        await triage.screenshot({ path: path.join(output, '01-phan-biet-cap-cuu.png') });
+
+        const question = await openChat();
+        await send(question, 'Nếu bé khó thở thì sao?', /có đang xảy ra với bé lúc này không/);
+        assert.notEqual(await question.locator('#fabChatStatus').innerText(), 'Đang chờ nhân viên');
+
+        const followup = await openChat({ mobile: true });
+        await followup.locator('#fabSupportToggleBtn').click();
+        const firstReport = await send(followup, 'Bé vừa nôn 2 lần và vẫn chưa chịu ăn.', /nôn 2 lần và vẫn chưa ăn/);
+        assert.doesNotMatch(await firstReport.innerText(), /bé có nôn hay không/);
+        await followup.screenshot({ path: path.join(output, '02a-tin-nhan-truoc-khi-hoi-tiep.png') });
+        await send(followup, 'Giờ sao?', /nôn 2 lần và vẫn chưa ăn/);
+        await followup.screenshot({ path: path.join(output, '02-noi-mach-tren-dien-thoai.png') });
+
+        const guest = await openChat();
+        await send(guest, 'Tôi không muốn gặp nhân viên, PawPal bán gì?', /Bạn cần thức ăn/);
+        await send(guest, 'Tôi muốn gặp nhân viên.', /đăng nhập|thiết lập mật khẩu/i);
+        assert.notEqual(await guest.locator('#fabChatStatus').innerText(), 'Đang chờ nhân viên');
+        await guest.screenshot({ path: path.join(output, '03-chuyen-nhan-vien-khach-vang-lai.png') });
+
+        const member = await openChat({ member: true });
+        await send(member, 'Tôi không muốn gặp nhân viên, PawPal bán gì?', /Bạn cần thức ăn/);
+        assert.notEqual(await member.locator('#fabChatStatus').innerText(), 'Đang chờ nhân viên');
+        await send(member, 'Tôi muốn gặp nhân viên.', /hàng đợi hỗ trợ/);
+        await member.locator('#fabHandoffNotice').waitFor();
+        await member.screenshot({ path: path.join(output, '04-hang-cho-cua-thanh-vien.png') });
+
+        const guard = await openChat();
+        await guard.locator('#fabChatInput').fill(brokenOutputTest);
+        await guard.locator('#fabChatSend').click();
+        await guard.getByRole('button', { name: 'Gửi lại', exact: true }).waitFor();
+        assert.doesNotMatch(await guard.locator('#fabChatMessages').innerText(), /900\.000|PawPal đã đặt lịch/);
+        assert.equal(await guard.locator('#fabStreamPreview').count(), 0);
+        await guard.screenshot({ path: path.join(output, '05-loi-model-giao-dien.png') });
+        console.log(`PASS actual PawPal UI and gateway: 6 screenshots in ${output}`);
+    } finally {
+        await browser?.close();
+        await new Promise(resolve => server.close(resolve));
+    }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

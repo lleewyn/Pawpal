@@ -179,6 +179,78 @@ test('natural tier 3: impatience, mild disappointment, and special care health f
  assert.match(vomit.record.p_reply, /nôn 2 lần/);
 });
 
+test('payment follow-up acknowledges a newly provided time and advances the same report', async () => {
+ const bot = createConversationHarness();
+ const first = await bot.send('Tôi bị trừ tiền 2 lần khi thanh toán đơn hàng.');
+ const added = await bot.send('Tôi bị trừ tiền 2 lần lúc 9 giờ, cùng một đơn.');
+ assert.equal(added.res.statusCode, 200);
+ assert.match(added.record.p_reply, /9 giờ/);
+ assert.match(added.record.p_reply, /cùng một đơn/);
+ assert.match(added.record.p_reply, /\/contact/);
+ assert.doesNotMatch(added.record.p_reply, /ghi thời điểm/);
+ assert.notEqual(added.record.p_reply, first.record.p_reply);
+ const sent = await bot.send('Tôi đã gửi yêu cầu hỗ trợ rồi.');
+ assert.match(sent.record.p_reply, /cùng yêu cầu/);
+ const timeOnly = await bot.send('Khoảng 9h30 sáng.');
+ assert.match(timeOnly.record.p_reply, /9h30 sáng/);
+ assert.match(timeOnly.record.p_reply, /yêu cầu đã gửi/);
+ assert.doesNotMatch(timeOnly.record.p_reply, /\/user#support-create/);
+ assert.equal(timeOnly.modelCount, 0);
+ const another = await bot.send('Đơn hàng khác của tôi cũng bị trừ tiền 2 lần lúc 14 giờ.');
+ assert.match(another.record.p_reply, /14 giờ.*\/contact/);
+ assert.doesNotMatch(another.record.p_reply, /yêu cầu đã gửi|9h30/);
+});
+
+test('repeated guest frustration offers contact and does not repeat recent replies', async () => {
+ const bot = createConversationHarness();
+ await bot.send('Làm ăn gì kỳ vậy?');
+ const replies = [];
+ for (const question of ['Giờ sao?', 'Mình vẫn bực.', 'Giờ sao?', 'Mình vẫn bực.', 'Giờ sao?', 'Mình vẫn bực.']) {
+  const turn = await bot.send(question);
+  assert.equal(turn.res.statusCode, 200);
+  assert.equal(turn.record.p_handover, false);
+  assert.match(turn.record.p_reply, /\/contact/);
+  assert.ok(!replies.slice(-4).includes(turn.record.p_reply), turn.record.p_reply);
+  replies.push(turn.record.p_reply);
+ }
+ const newTopic = await bot.send('PawPal có bán sản phẩm gì?');
+ assert.doesNotMatch(newTopic.record.p_reply, /\/contact/);
+ const next = await bot.send('Giờ sao?');
+ assert.doesNotMatch(next.record.p_reply, /\/contact/);
+
+ const member = createConversationHarness({ isMember: true });
+ await member.send('Làm ăn gì kỳ vậy?');
+ assert.equal((await member.send('Giờ sao?')).record.p_handover, true);
+});
+
+test('a short next-step question keeps recent health details and clears them after a new topic', async () => {
+ const direct = createConversationHarness();
+ const initialReport = await direct.send('Bé vừa nôn 2 lần và vẫn chưa chịu ăn.');
+ assert.match(initialReport.record.p_reply, /nôn 2 lần và vẫn chưa ăn/);
+ assert.doesNotMatch(initialReport.record.p_reply, /bé có nôn hay không/);
+
+ const bot = createConversationHarness();
+ const first = await bot.send('Bé sau khi tắm về bị mệt mỏi, biếng ăn.');
+ assert.doesNotMatch(first.record.p_reply, /đừng quá lo|tiêu hao năng lượng/i);
+ await bot.send('Bé vừa nôn 2 lần.');
+ await bot.send('Bé vẫn chưa chịu ăn.');
+ const next = await bot.send('Giờ sao?');
+ assert.equal(next.res.statusCode, 200);
+ assert.equal(next.record.p_level, 3);
+ assert.match(next.record.p_reply, /bác sĩ thú y/);
+ assert.match(next.record.p_reply, /nôn 2 lần.*chưa ăn/);
+ assert.equal(next.modelCount, 0);
+ await bot.send('PawPal có bán sản phẩm gì?');
+ const newTopic = await bot.send('Giờ sao?');
+ assert.doesNotMatch(newTopic.record.p_reply, /nôn 2 lần|bác sĩ thú y/);
+
+ const urgent = createConversationHarness();
+ await urgent.send('Bé khó thở, thở gấp.');
+ const urgentNext = await urgent.send('Giờ sao?');
+ assert.equal(urgentNext.record.p_level, 6);
+ assert.match(urgentNext.record.p_reply, /cấp cứu thú y/);
+});
+
 test('natural tier 4: damaged delivery complaints and double billing trigger level 4 handover for members', async () => {
  const memberBot = createConversationHarness({ isMember: true });
 

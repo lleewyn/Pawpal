@@ -33,8 +33,9 @@ function plan(question,recent=[]){
   if(/san pham|\bsku\b|sua tam|\bhat\b|thuc an|pate|snack/.test(oldQ)||catalog.plan(text)?.kind==='product'){previous=text;break;}
   if(k){if(/con hang|con size|het hang/.test(q)){trail.length=0;break;}kind=k;previous=text;break;}
   if(!isFollowup(text)){trail.length=0;break;}}
- const w=measure(question,'kg',200)||trail.map(t=>measure(t,'kg',200)).find(Boolean),distance=measure(question,'km',1000)||trail.map(t=>measure(t,'km',1000)).find(Boolean);
- const pet=petOf(question)||trail.map(petOf).find(Boolean);
+ const currentPet=petOf(question),previousPet=trail.map(petOf).find(Boolean);
+ const w=measure(question,'kg',200)||((!currentPet||!previousPet||currentPet===previousPet)?trail.map(t=>measure(t,'kg',200)).find(Boolean):null),distance=measure(question,'km',1000)||trail.map(t=>measure(t,'km',1000)).find(Boolean);
+ const pet=currentPet||previousPet;
  if(/dia chi.*khach|so dien thoai.*(?:nhan vien|admin)/.test(q)&&!policy)return {reply:'Mình không cung cấp địa chỉ hoặc số điện thoại cá nhân của khách/nhân viên. Bạn có thể hỏi thông tin liên hệ chung của cửa hàng hoặc chọn Gặp chuyên viên.',understood:false,topic:'private'};
  const storeContact=/dia chi|hotline|so dien thoai cua hang|lien he|mo cua|dong cua|gio lam viec|gio phuc vu|hoat dong.*gio|(?:pawpal|cua hang|tiem) (?:nam )?o dau/.test(q);
  if((storeContact||/^(?:o dau|may gio)[?!.]*$/.test(q))&&!/thoi luong|mat.*gio|bao nhieu phut/.test(q)&&(!kind||/cua hang|mo cua|dong cua|gio lam viec/.test(q)))return advice('store');
@@ -64,6 +65,14 @@ function plan(question,recent=[]){
  if(/dat lich|dat phong|dat o dau|cach dat|dat nhu the nao/.test(q)&&!/gia|bao nhieu|so sanh/.test(q))return faq('Đặt lịch PawPal như thế nào?','booking');
  if(/cach mua|mua o dau|mua nhu the nao|thanh toan/.test(q)&&!productQuestion)return faq('Khách vãng lai mua hàng như thế nào?','buy');
  if(/con phong|phong trong|lich trong|khung gio|con lich|gio trong|gio nao|con gio|\bslot\b/.test(q)||(()=>{const rawLower=String(question||'').normalize('NFC').toLowerCase();return /(?<![\p{L}\p{N}_])còn\s+chỗ(?![\p{L}\p{N}_])/u.test(rawLower)||(!/[à-ỹđ]/iu.test(rawLower)&&/\bcon\s+cho\b/u.test(rawLower)&&!/\bcon\s+cho\s+(?:cua|nha|con|nho|lon|toi|minh|em|nay|kia|bi|met|om|dau|ngoan)\b/u.test(q));})()||(kind==='taxi'&&/may gio|gio don|chon gio/.test(q)))return {reply:'Bạn chọn dịch vụ, thông tin bé và ngày/giờ ở bước đặt để xem lựa chọn hiện còn khả dụng. Mình chưa xác nhận phòng hoặc khung giờ trống trong chat; lựa chọn có thể thay đổi trước khi gửi yêu cầu. '+booking,understood:true,topic:'availability'};
+ const quotedGrooming=q.match(/\bgia\s+(?:goi\s+)?(cat tia|tam(?: ve sinh)?)\b/)?.[1];
+ if(kind==='grooming'&&quotedGrooming&&/\bdat lich\b/.test(q)&&!/\b(?:khong|chua) (?:muon |can )?dat lich\b/.test(q)){
+  const priceQuery=quotedGrooming==='cat tia'?'cắt tỉa':'tắm';
+  const appointmentText=/\bdat lich (?:[^,.!?]{0,32}\s)?tam\b/.test(q)?'lịch tắm':'lịch dịch vụ';
+  const when=/\bcuoi tuan\b/.test(q)?' cuối tuần':'';
+  return {...advice('grooming',{query:priceQuery,...(w?{weight:w}:{}),...(pet?{pet}:{})}),focused:true,
+   bookingGuidance:`Để đặt ${appointmentText}${when}, bạn chọn khung giờ ở [trang đặt lịch](/booking). PawPal chưa xác nhận khung giờ qua chat.`};
+ }
  if(/dieu tri|ke thuoc|lieu thuoc|chan doan/.test(q))return {reply:'Mình không chẩn đoán hoặc kê thuốc. Bạn nên trao đổi với bác sĩ thú y; nếu muốn dùng dịch vụ chăm sóc, hãy báo tình trạng sức khỏe và dị ứng của bé để nhân viên kiểm tra việc tiếp nhận. '+booking,understood:true,topic:'safety'};
  let queries=null;
  const product=String(question).match(/(?:sản phẩm|san pham|SKU)\s*:?\s+(.+)/iu);
@@ -93,6 +102,15 @@ function faqReply(route,rows){
  if(destination)reply+=' '+destination;
  return {reply:friendly(reply),understood:true};
 }
+function groomingOptionsReply(state,question,rows){
+ if(state?.focus!=='service_options')return null;
+ const source=faqReply({faq:question},rows);
+ if(!source||!fold(source.reply).includes('danh gia tinh trang thuc te va lua chon phuong an phu hop'))return null;
+ const nextStep=state.confirmed_facts.concern==='dryer_anxiety'
+  ?'Bạn có thể báo với nhân viên là bé sợ tiếng máy sấy và hỏi xem có thể điều chỉnh bước sấy cho bé không nhé.'
+  :'Bạn có thể kể với nhân viên điều gì làm bé căng thẳng và hỏi xem có cách chăm sóc nào phù hợp hơn cho bé nhé.';
+ return {reply:'Cách xử lý sẽ tùy vào phản ứng của bé lúc tắm sấy. '+nextStep,understood:true};
+}
 function friendly(value){
  return String(value||'')
   .replace(/(^|[.!?;]\s+)(?:Mình|mình)(?=\s)/gu,'$1PawPal')
@@ -111,6 +129,20 @@ const span=(a,b,inclusive,unit)=>`${num(a)}${b==null?` ${unit} trở lên`:`–$
 function format(data,route){
  const kind=route.request.kind;if(!data||data.kind!==kind||!Array.isArray(data.items)||data.items.length>5||typeof data.has_more!=='boolean'||!Number.isFinite(Date.parse(data.as_of))||Buffer.byteLength(JSON.stringify(data))>16384)throw Error('invalid_guest_advice');
  if(kind==='store'){const r=data.items[0]||{};const lines=[];if(text(r.address))lines.push('Địa chỉ: '+text(r.address));if(text(r.phone))lines.push('Hotline: '+text(r.phone));for(const [key,label]of [['weekday','Ngày thường'],['weekend','Cuối tuần']])if(/^\d{2}:\d{2}$/.test(r[key+'_open']||'')&&/^\d{2}:\d{2}$/.test(r[key+'_close']||''))lines.push(label+': '+r[key+'_open']+'–'+r[key+'_close']);if(text(r.holiday_notice))lines.push('Lưu ý ngày lễ: '+text(r.holiday_notice,400));return {reply:(lines.join('\n')||'Mình chưa có đủ thông tin liên hệ đã xác nhận.')+'\nKhả năng nhận lịch cần kiểm tra cho ngày cụ thể. '+link('Liên hệ PawPal','/contact'),understood:lines.length>0};}
+ if((route.bookingGuidance||route.compactPricing)&&kind==='grooming'){
+  const {weight,pet,query}=route.request;
+  const forPet=[pet==='cat'?'mèo':pet==='dog'?'chó':'bé',weight?weight+' kg':''].filter(Boolean).join(' ');
+  const service=query==='cắt tỉa'?'cắt tỉa':query==='tắm'?'tắm':'dịch vụ';
+  const onlyId=data.items.length===1&&data.items[0].service_id;
+  const next=route.bookingGuidance||(/^[0-9a-f-]{36}$/i.test(onlyId||'')?link('Xem gói','/booking?service='+onlyId):booking);
+  if(!data.items.length)return {reply:`PawPal chưa tìm thấy mức giá ${service} đã công bố cho ${forPet}.\n\n${next}`,understood:false};
+  const prices=data.items.map(item=>{
+   const name=text(item.name,180);if(!name)throw Error('invalid_guest_item');
+   const duration=Number.isSafeInteger(item.duration)&&item.duration>0?`, khoảng ${item.duration} phút`:'';
+   return `${name} – ${money(item.price)}${duration}.`;
+  });
+  return {reply:`Giá ${service} cho ${forPet}\n${prices.join('\n')}\n\n${next}`,understood:true};
+ }
  if(!data.items.length)return {reply:'Chưa tìm thấy lựa chọn đang cung cấp khớp yêu cầu. Bạn kiểm tra lại tên/SKU hoặc xem lựa chọn khác; mình chưa xác nhận hết hàng, hết phòng hay ngừng dịch vụ. '+(kind==='product'?shop:booking),understood:false};
  const lines=data.items.map(r=>{if(!text(r.name))throw Error('invalid_guest_item');let line='• '+text(r.name,180);
   if(kind==='product'){if(!text(r.code)||typeof r.available!=='boolean'||!/^[0-9a-f-]{36}$/i.test(r.product_id))throw Error('invalid_guest_product');line+=' — '+text(r.variant||r.code,150)+' ('+text(r.code,120)+'): '+money(r.price)+'. '+(r.available?'Còn hàng':'Tạm hết hàng')+' tại lúc kiểm tra. ';if(text(r.target_pet))line+='Đối tượng theo mô tả: '+text(r.target_pet,100)+'. ';line+=link('Xem sản phẩm','/product-detail?id='+r.product_id);}
@@ -127,4 +159,4 @@ function format(data,route){
  const intro=kind==='product'?'PawPal tìm được những lựa chọn này, bạn xem thử nhé:':kind==='hotel'?'PawPal gửi bạn các lựa chọn lưu trú cho bé nhé:':kind==='taxi'?'PawPal gửi bạn các lựa chọn đưa đón để tham khảo nhé:':route.request.weight?`Mức giá gói chăm sóc cho bé ${route.request.weight} kg:`:'PawPal gửi bạn một số gói chăm sóc để tham khảo nhé:';
  return {reply:friendly(intro+'\n\n'+lines.join('\n\n')+'\n\n'+follow+(data.has_more?'\nBạn cho PawPal tên gói hoặc sản phẩm cụ thể để tìm sát nhu cầu hơn nhé.':'')),understood:true};
 }
-module.exports={plan,isFollowup,faqReply,format,fold,friendly};
+module.exports={plan,isFollowup,faqReply,groomingOptionsReply,format,fold,friendly};

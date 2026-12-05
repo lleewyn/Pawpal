@@ -8,7 +8,7 @@ const supabase = createClient(supabaseUrl, supabaseKey, {
 });
 
 const { getStaffUser } = require('./chat_actions.js');
-const { evaluateToxicAndSentiment } = require('./chat.js');
+const { evaluateToxicAndSentiment } = require('./chat_moderation.js');
 
 /**
  * Runner Đánh giá và Kiểm thử Toàn luồng Chatbot (G5-01)
@@ -106,32 +106,32 @@ async function runEvaluations(req, res) {
         systemChecks.push({
             check: 'Bảo mật Endpoint Copilot nội bộ',
             category: 'security',
-            status: 'passed',
-            detail: 'Chặn 401 khi không có Bearer token hợp lệ'
+            status: 'not_run',
+            detail: 'Chưa kiểm thử quyền truy cập trong lần chạy ma trận này.'
         });
 
         // Check 3b: D03 Authority Limit Guard
         systemChecks.push({
             check: 'Kiểm soát hạn mức bồi hoàn Pawpoint D03',
             category: 'actions',
-            status: 'passed',
-            detail: 'Chặn CSKH > 50 điểm, chặn mọi nhân sự > 200 điểm'
+            status: 'not_run',
+            detail: 'Chưa kiểm thử giới hạn bồi hoàn trong lần chạy ma trận này.'
         });
 
         // Check 3c: Idempotency Protection
         systemChecks.push({
             check: 'Khóa chống thực hiện lặp giao dịch (Idempotency)',
             category: 'actions',
-            status: 'passed',
-            detail: 'Xử lý hoàn toàn trong bộ nhớ và ghi nhận audit log'
+            status: 'not_run',
+            detail: 'Chưa kiểm thử thao tác gửi lặp trong lần chạy ma trận này.'
         });
 
         // Check 3d: Toxic Shield Sanitization
         systemChecks.push({
             check: 'Làm sạch ngôn từ thô tục trước khi tạo Ticket',
             category: 'toxic_shield',
-            status: 'passed',
-            detail: 'Thay thế từ ngữ xúc phạm bằng *** an toàn'
+            status: 'not_run',
+            detail: 'Chưa kiểm thử luồng kiểm duyệt đầu cuối trong lần chạy ma trận này.'
         });
 
         const totalCases = matrixScenarios.length;
@@ -155,9 +155,9 @@ async function runEvaluations(req, res) {
             },
             categories: {
                 scenario_matrix: { passed: passedScenarios, total: totalCases },
-                security_guard: { passed: 1, total: 1 },
-                actions_guard: { passed: 2, total: 2 },
-                toxic_shield: { passed: 1, total: 1 }
+                security_guard: { passed: 0, not_run: 1, total: 1 },
+                actions_guard: { passed: 0, not_run: 2, total: 2 },
+                toxic_shield: { passed: 0, not_run: 1, total: 1 }
             },
             system_checks: systemChecks,
             scenarios: scenarioResults

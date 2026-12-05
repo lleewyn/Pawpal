@@ -29,13 +29,13 @@ function plan(question,recent=[]){
  if(advanced.length>1)return {reply:'Bạn muốn PawPal tra phần nào trước: nhật ký, Hotel, Taxi, lịch sử điểm, ví ưu đãi hay yêu cầu hỗ trợ?',understood:false};
  const withWallet=groups[0]==='loyalty'&&(advanced[0]==='wallet'||(!advanced.length&&/uu dai nao|voucher nao|ma giam nao/.test(q)));
  const kind=withWallet?'loyalty':advanced[0]||groups[0]||base?.request.kind;if(!kind)return null;
- if(/^(?:cach|lam sao|o dau)|cach (?:xem|tra|kiem tra)/.test(q))return {reply:'Bạn mở '+link(kind)+' trong tài khoản để xem và thao tác nhé. PawPal cũng có thể tra thông tin của bạn ngay trong chat khi bạn hỏi cụ thể.',understood:true};
+ if(/^(?:cach|lam sao|o dau)|cach (?:xem|tra|kiem tra)/.test(q))return {reply:'Bạn mở '+link(kind)+' trong tài khoản để xem và thao tác nhé. PawPal cũng có thể tra thông tin của bạn ngay trong chat khi bạn hỏi cụ thể.',understood:true,lookupKind:kind};
  if(/\b(?:huy|doi lich|doi gio|tao don|dat ho|mua ho|cap nhat|chinh sua|doi diem|tru diem|cong diem)\b/.test(q)&&!/(?:da (?:huy|doi|cap nhat|cong|tru)|bi huy|trang thai)/.test(q))return {reply:'PawPal có thể giúp bạn tra thông tin, còn thao tác thay đổi cần bạn kiểm tra và xác nhận ở '+link(kind)+' nhé. Câu chat này chưa thay đổi dữ liệu của bạn.',understood:true};
  const pageMatch=q.match(/\btrang\s+(\d+)\b/),next=/^xem (?:tiep|them)/.test(q);
  const page=pageMatch?Number(pageMatch[1])-1:next?(base?.request.page||0)+skipped+1:0;
  if(!Number.isInteger(page)||page<0||page>99||kind==='loyalty'&&page!==0)return {reply:'Bạn chọn trang từ 1 đến 100 cho danh sách nhé. Điểm và hạng hiện tại chỉ cần một lượt xem. '+link(kind),understood:false};
  const dateScopes=[/hom nay/,/ngay mai|\bmai\b/,/sap toi|sap den|gan nhat/,/da qua|truoc day/];
- if(kind==='appointments'&&(/\b(?:hom qua|ngay mot|thang|nam ngoai|tuan|tu ngay|den ngay|cuoi tuan)\b|\d{1,2}[/-]\d{1,2}/.test(q)||dateScopes.filter(pattern=>pattern.test(q)).length>1))return {reply:'PawPal có thể tra lịch hôm nay, ngày mai, sắp tới hoặc lịch đã qua. Bạn chọn một khoảng này, hoặc mở '+link(kind)+' để lọc theo ngày cụ thể nhé.',understood:false};
+ if(kind==='appointments'&&(/\b(?:hom qua|ngay mot|thang|nam ngoai|tuan|tu ngay|den ngay|cuoi tuan)\b|\d{1,2}[/-]\d{1,2}/.test(q)||dateScopes.filter(pattern=>pattern.test(q)).length>1))return {reply:'PawPal có thể tra lịch hôm nay, ngày mai, sắp tới hoặc lịch đã qua. Bạn chọn một khoảng này, hoặc mở '+link(kind)+' để lọc theo ngày cụ thể nhé.',understood:false,lookupKind:kind};
  const request={kind,page};
  if(base?.request&&isFollowup(question))Object.assign(request,base.request,{page});
  if(code)request.code=code;else if(id)request.id=id;

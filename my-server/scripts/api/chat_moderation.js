@@ -1,5 +1,7 @@
 'use strict';
 
+const { fold, classifyHealth, detectStaffRequest, configuredPhrasePresent } = require('./chat_public_signals.js');
+
 function escapeRegExp(value) {
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -73,7 +75,11 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
         }
     });
 
-    const folded = lower.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/\s+/g, ' ').trim();
+    const folded = fold(rawText);
+    const healthSignals = classifyHealth(folded);
+    const staffRequest = detectStaffRequest(rawText);
+    const currentHealth = healthSignals.filter(signal => signal.polarity === 'present' && signal.temporality === 'current' && signal.subject !== 'other_pet');
+    const cautionSignals = healthSignals.filter(signal => signal.category === 'medical_emergency' && signal.polarity !== 'negated' && !currentHealth.includes(signal));
     const socialIntent = /^(?:(?:xin )?chao|hello|hi|hey)(?: (?:ban|shop|ad|admin|pawpal|moi nguoi|cua hang|tiem|buoi sang|buoi chieu|buoi toi))?(?: (?:a|nha|nhe|oi))?[!.?\s]*$/.test(folded) ? 'greeting'
         : /^(?:(?:da|vang|ok|oki|oke|uhm|um|a) ){0,2}(?:cam on|thank you|thanks|tks|thank)(?: (?:ban|shop|ad|admin|pawpal|moi nguoi|cua hang|tiem))?(?: (?:nhieu|qua|lam)){0,2}(?: (?:a|nha|nhe|oi))?[!.?\s]*$/.test(folded) ? 'thanks' : null;
     const isPraise = !/[?]/.test(rawText)
@@ -84,9 +90,12 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
     // A standalone greeting/thanks/praise starts at level 1. Configured triggers may raise it.
     let detectedLevel = (socialIntent || isPraise) ? 1 : 2;
     triggers.forEach(tr => {
-        const patterns = (tr.trigger_pattern || '').split(',').map(p => p.trim().toLowerCase()).filter(Boolean);
-        for (const p of patterns) {
-            if (lower.includes(p)) {
+        const patterns = (tr.trigger_pattern || '').split(',').map(pattern => pattern.trim().toLowerCase()).filter(Boolean);
+        for (const pattern of patterns) {
+            const p = fold(pattern);
+            const healthMentions = healthSignals.filter(signal => p.includes(signal.evidence) || signal.evidence.includes(p));
+            if (healthMentions.length && !healthMentions.some(signal => currentHealth.includes(signal))) continue;
+            if (configuredPhrasePresent(folded, pattern, rawText)) {
                 if (tr.tier_level === 1) matchedTier1Trigger = true;
                 if (tr.tier_level === 6 || tr.tier_level > detectedLevel) {
                     detectedLevel = tr.tier_level;
@@ -108,7 +117,7 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
     const hasWaitingCue = /\b(?:lau (?:qua|the|vay|lac)|doi (?:mai|lau|hoai|tu nay|nay gio)|cho (?:mai|lau|hoai|nay gio)|(?:khong|chua) (?:thay )?ai (?:tra loi|ho tro|phan hoi|rep|nghe)|(?:chua|khong) thay (?:tra loi|phan hoi|ai))\b/.test(folded);
     const isImpatient = (/^(?:alo|ua|sao lau|co ai|roi sao|lau qua|doi lau|doi mai|cho lau)/.test(folded) && (/[?!]{2,}/.test(rawText) || hasWaitingCue || /\bco ai\b/.test(folded)))
         || (hasWaitingCue && (/[?!]/.test(rawText) || /\b(?:sao|vay|nhi|ha|nua)\b/.test(folded) || rawText.length <= 80));
-    const isMildlyAnxious = /\b(?:nhut nhat|so nguoi la|lan dau (?:di |den )|so be (?:so|hoang|stress)|hoi roi|khong biet chon gi|so khong quen)\b/.test(folded);
+    const isMildlyAnxious = /\b(?:nhut nhat|so nguoi la|lan dau (?:di |den )|so be (?:so|hoang|stress)|hoi roi|khong biet chon gi|so khong quen|lo (?:cho be|lang)|lo qua)\b/.test(folded);
     const isSevereDistress = (stillUnresolved && (repeatedAttempts || missedAppointment))
         || /\bra nong noi\b|\bnghi sao\s+(?:ma|lai)\b|\bnghi sao\b[^.!?;]{0,40}\b(?:lam|de|cat|cham|giao)\b/.test(folded);
     const isImplicitlyUpset = isSevereDistress || isStrongDisappointed;
@@ -121,26 +130,22 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
 
     const isPolicyQuestion = /\b(?:chinh sach|quy dinh|dieu kien|nhu the nao|the nao|ra sao|lam sao|duoc khong)\b/.test(folded)
         && !/\b(?:don (?:hang )?(?:cua )?(?:toi|minh)|toi (?:moi )?nhan|minh (?:moi )?nhan|giao cho (?:toi|minh)|vua nhan|bi vo roi|hong roi)\b/.test(folded);
-    // 3. Phân loại loại rủi ro (Risk Type) theo ngữ cảnh thực tế (R0 / P0-03)
-    let riskType = 'none';
-    if (/\b(?:chay mau|ngo doc|co giat|hap hoi|kho tho|tho doc|tho gap|kho danh thuc|khong dung day duoc|khong the dung day|tai nan|gay chan|nuot di vat|so cuu|bat tinh)\b/.test(folded)) {
-        riskType = 'medical_emergency';
-        detectedLevel = 6; // Cấp 6: Khẩn cấp theo thang đo chatbot_sentiment_tier (1 - 6)
-    } else if (/\b(?:mang thai|co bau|chua de|sinh con|met moi|bieng an|bo an|ue oai|nam li bi|ngu nhieu|so hai|run ray|bi dau)\b/.test(folded)) {
-        riskType = 'special_care';
-        const highRiskPregnancy = /\b(?:mang thai|co bau|chua de)\s+(?:thang cuoi|sap sinh|sap de)\b/.test(folded);
-        detectedLevel = Math.max(detectedLevel, highRiskPregnancy ? 6 : 3);
-    } else if (/tiêm phòng|vắc xin|vacxin|xổ giun|sổ tiêm|lịch tiêm/i.test(lower)) {
-        // P0-03: Chủ đề sức khỏe thông thường, KHÔNG coi là cấp cứu và KHÔNG tự động chuyển ca
-        riskType = 'medical_topic';
-        detectedLevel = Math.max(detectedLevel, 2);
-    } else if (/trừ tiền|chưa nhận được tiền|sai tiền|hoàn tiền|mất tiền|thanh toán lỗi/i.test(lower)) {
-        riskType = 'billing_dispute';
-        detectedLevel = Math.max(detectedLevel, 4);
-    } else if (missedAppointment || (!isPolicyQuestion && /giao trễ|giao sai|giao nhầm|hỏng hàng|móp méo|vỡ nát|hàng (?:bị )?(?:hỏng|vỡ|lỗi)|trầy (?:xước|da)|vòi tiền|thái độ/i.test(lower)) || /\bra nong noi\b|\blam (?:be|cho|con cho|meo|con meo|thu cung)[^.!?;]{0,40}\b(?:ra (?:nong noi|the nay|vay)|bi thuong|bi tray|bi dau|bi hong|bi hu|xau|te)\b|\b(?:cat|tia|tam) (?:hu|hong|xau|lech|tray)\b/.test(folded)) {
-        riskType = 'service_complaint';
-        detectedLevel = Math.max(detectedLevel, 4);
-    }
+    const urgentPet = currentHealth.find(signal => signal.category === 'medical_emergency');
+    const petNeedsCare = currentHealth.find(signal => signal.category === 'special_care');
+    const latePregnancy = petNeedsCare && /\b(?:mang thai|co bau|chua de)\s+(?:thang cuoi|sap sinh|sap de)\b/.test(folded);
+    const billing = /\b(?:tru tien|chua nhan duoc tien|sai tien|hoan tien|mat tien|thanh toan loi)\b/.exec(folded);
+    const service = /giao trễ|giao sai|giao nhầm|hỏng hàng|móp méo|vỡ nát|hàng (?:bị )?(?:hỏng|vỡ|lỗi)|trầy (?:xước|da)|vòi tiền|thái độ/i.exec(lower);
+    const serviceIncident = /\bra nong noi\b|\blam (?:be|cho|con cho|meo|con meo|thu cung)[^.!?;]{0,40}\b(?:ra (?:nong noi|the nay|vay)|bi thuong|bi tray|bi dau|bi hong|bi hu|xau|te)\b|\b(?:cat|tia|tam) (?:hu|hong|xau|lech|tray)\b/.exec(folded);
+    const riskSignals = [];
+    if (urgentPet) riskSignals.push({ category: 'medical_emergency', severity: 'critical', evidence: urgentPet.evidence });
+    if (petNeedsCare) riskSignals.push({ category: 'special_care', severity: 'medium', evidence: petNeedsCare.evidence });
+    if (billing) riskSignals.push({ category: 'billing_dispute', severity: 'high', evidence: billing[0] });
+    if (missedAppointment || service && !isPolicyQuestion || serviceIncident) riskSignals.push({ category: 'service_complaint', severity: 'high', evidence: service?.[0] || serviceIncident?.[0] || 'quá giờ hẹn' });
+    const medicalTopic = /\b(?:tiem phong|vac xin|vacxin|xo giun|so tiem|lich tiem)\b/.exec(folded);
+    if (medicalTopic) riskSignals.push({ category: 'medical_topic', severity: 'low', evidence: medicalTopic[0] });
+    const riskType = riskSignals[0]?.category || 'none';
+    const riskSeverity = urgentPet ? 'critical' : riskSignals.some(signal => signal.severity === 'high') ? 'high' : petNeedsCare || cautionSignals.length ? 'medium' : 'low';
+    const riskLevel = urgentPet || latePregnancy ? 6 : riskSeverity === 'high' ? 4 : petNeedsCare ? 3 : 2;
 
     const isHighlyUpset = /(?<!\bkhong )\b(?:(?:rat|qua|cuc ky) (?:buc xuc|buc minh)|(?:buc xuc|buc minh|buc|tuc) (?:lam|qua)|khong the chap nhan)\b/.test(folded)
         || /(?:^|\b(?:toi|minh|em) )(?:(?:van|dang) )?(?:rat )?tuc gian\b/.test(folded);
@@ -163,17 +168,13 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
         detectedLevel = 5;
     }
 
-    const isAgentRequested = lower.includes('gặp nhân viên') ||
-                             lower.includes('người thật') ||
-                             lower.includes('tư vấn viên');
+    const isAgentRequested = staffRequest.requested;
 
-    // P0-03: Chỉ kích hoạt handover khi có yêu cầu người thật, cấp độ >= 4, hoặc sự cố y tế khẩn cấp / tranh chấp tiền / khiếu nại dịch vụ
-    // Chủ đề y tế thông thường (medical_topic như hỏi lịch tiêm phòng) KHÔNG tự động kích hoạt handover
     const shouldHandover = isAgentRequested ||
                            detectedLevel >= 4 ||
-                           riskType === 'medical_emergency' ||
-                           riskType === 'billing_dispute' ||
-                           riskType === 'service_complaint';
+                           riskSeverity === 'critical' || riskSeverity === 'high' || Boolean(latePregnancy);
+    // Preserve the stored six-tier score independently of the handoff decision.
+    if (riskType !== 'none') detectedLevel = Math.max(detectedLevel, riskLevel);
 
     let handoverReason = '';
     if (isAgentRequested) handoverReason = 'Khách yêu cầu gặp tư vấn viên trực tiếp';
@@ -183,8 +184,13 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
     else if (riskType === 'service_complaint') handoverReason = 'Khiếu nại chất lượng dịch vụ / vận chuyển';
     else if (isToxic) handoverReason = 'Ngôn từ kích động / vi phạm tiêu chuẩn văn minh';
 
-    const urgency = detectedLevel === 6 ? 'critical' : (detectedLevel >= 4 ? 'high' : (detectedLevel === 3 ? 'medium' : 'low'));
-    const isUrgent = detectedLevel >= 4;
+    const carePriority = urgentPet ? 'urgent' : (riskSeverity !== 'low' || shouldHandover || isImpatient) ? 'elevated' : 'normal';
+    const labels = [];
+    if (socialIntent === 'thanks' || isPraise || matchedTier1Trigger) labels.push('positive');
+    if (isDisappointed) labels.push('disappointed');
+    if (isImpatient) labels.push('impatient');
+    if (isMildlyAnxious) labels.push('anxious');
+    if (isHighlyUpset || /\b(?:rat buc|buc lam|buc qua|dang buc)\b/.test(folded)) labels.push('angry');
 
     return {
         isToxic,
@@ -201,10 +207,17 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
         isImpatient,
         isMildlyAnxious,
         missedAppointment,
-        isUrgent,
         riskType,
+        healthSignals,
+        cautionSignals,
+        riskSignals,
+        riskSeverity,
+        carePriority,
+        emotion: { labels: labels.length ? labels : ['neutral'] },
+        staffRequest,
         abuseType,
-        urgency,
+        urgency: riskSeverity,
+        isUrgent: carePriority === 'urgent',
         shouldHandover,
         isAgentRequested,
         handoverReason

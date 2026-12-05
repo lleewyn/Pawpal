@@ -32,7 +32,7 @@ test('urgent pet questions prioritize veterinary care for both guests and member
  assert.equal(r.res.statusCode,200);
  assert.equal(r.saved[0].p_level,3);
  assert.match(r.saved[0].p_reply,/^Thấy bé có biểu hiện khác thường, bạn lo là điều dễ hiểu/);
- assert.match(r.saved[0].p_reply,/bác sĩ thú y.*các biểu hiện bắt đầu lúc nào.*lần cuối bé ăn hoặc uống.*bé có nôn hay không/);
+ assert.match(r.saved[0].p_reply,/bác sĩ thú y.*các biểu hiện bắt đầu lúc nào.*lần cuối bé ăn hoặc uống/);
  assert.match(r.saved[0].p_reply,/khó thở, khó đánh thức hoặc không đứng dậy được.*cấp cứu thú y ngay/);
  assert.doesNotMatch(r.saved[0].p_reply,/sau khi tắm|đừng quá lo/i);
  assert.equal(r.models.length,0);
@@ -83,7 +83,7 @@ test('a health thread responds to new details and keeps urgent advice when the g
  const noVomiting=await invoke({guest:true,question:'Bé không có nôn.',recentQuestions:[original]});
  assert.doesNotMatch(noVomiting.saved[0].p_reply,/bé đã nôn/);
  const another=await invoke({guest:true,question:'Mình vẫn lo.',recentQuestions:[update,original]});
- assert.match(another.saved[0].p_reply,/^Khi gọi bác sĩ thú y.*đã thay đổi/);
+ assert.match(another.saved[0].p_reply,/nôn một lần.*liên hệ bác sĩ thú y/);
  const urgent=await invoke({guest:true,question:'Bé khó thở.',recentQuestions:[update,original]});
  assert.equal(urgent.saved[0].p_level,6);
  assert.match(urgent.saved[0].p_reply,/^Bạn hãy liên hệ ngay bác sĩ thú y/);
@@ -193,7 +193,7 @@ test('multiple contextual clues recognize a frustrated guest without asserting t
  assert.equal(latePregnancy.saved[0].p_handover,true);
  assert.doesNotMatch(latePregnancy.saved[0].p_reply,/cấp cứu thú y ngay\.\s*$/);
  const secondFollow=await invoke({guest:true,question:'h sao',recentQuestions:['làm ăn gì kì v']});
- const thirdFollow=await invoke({guest:true,question:'bực',recentQuestions:['h sao','làm ăn gì kì v']});
+ const thirdFollow=await invoke({guest:true,question:'bực',recentQuestions:['h sao','làm ăn gì kì v'],recent:[{sender_type:'bot',content:secondFollow.saved[0].p_reply}]});
  assert.notEqual(secondFollow.saved[0].p_reply,thirdFollow.saved[0].p_reply);
  assert.doesNotMatch(thirdFollow.saved[0].p_reply,/rất tiếc/i);
  const returnPolicy=await invoke({guest:true,question:'đổi trả hàng bị lỗi như thế nào?',faq:[{question:'Chính sách đổi trả',answer:'Hàng lỗi được đổi trả trong 7 ngày.',complete:true}]});

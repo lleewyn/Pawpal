@@ -36,6 +36,31 @@ test('verified member reads one caller-JWT source; guest and another conversatio
  const guest=await invoke({guest:true});assert.equal(guest.res.statusCode,200);assert.match(guest.writes[0].p_reply,/Đăng nhập/);assert.ok(!guest.calls.includes('read_member_chat_context'));
  const other=await invoke({other:true});assert.equal(other.res.statusCode,403);assert.equal(other.calls.length,0);
 });
+test('guest appointment questions point to verified lookup and member queries still read their account',async()=>{
+ for(const question of ['Xem lịch hẹn BKG-QA của tôi','Tôi chưa đăng nhập, tra cứu lịch hẹn BKG-QA thế nào?','Tra lịch hẹn của tôi','Cách xem lịch hẹn của tôi','Lịch hẹn của tôi hôm qua']){
+  const guest=await invoke({question,guest:true});
+  assert.equal(guest.res.statusCode,200,question);
+  assert.match(guest.writes[0].p_reply,/\[Tra đơn hàng và lịch hẹn\]\(\/return-guest\)/,question);
+  assert.match(guest.writes[0].p_reply,/xác minh số điện thoại đã dùng khi đặt lịch/i,question);
+  assert.equal(guest.callerToken,undefined,question);
+  assert.equal(guest.models.length,0,question);
+ }
+ const other=await invoke({question:'Xem lịch hẹn của người khác',guest:true});
+ assert.match(other.writes[0].p_reply,/hồ sơ người khác/);
+ assert.doesNotMatch(other.writes[0].p_reply,/\/return-guest/);
+ const order=await invoke({question:'Xem đơn ORD-QA của tôi',guest:true});
+ assert.match(order.writes[0].p_reply,/\[Tra cứu đơn hàng\]\(\/return-guest\)/);
+
+ const r=await invoke({question:'Xem lịch hẹn BKG-QA của tôi',readFixture:request=>{
+  const stamp=new Date().toISOString();
+  assert.deepEqual(request,{kind:'appointments',page:0,code:'BKG-QA'});
+  return {data:{customer_id:'owner',kind:'appointments',page:0,items:[{id:randomUUID(),code:'BKG-QA',status:'confirmed',start_at:stamp}],has_more:false,as_of:stamp}};
+ }});
+ assert.equal(r.res.statusCode,200);
+ assert.equal(r.callerToken,'verified-member-jwt');
+ assert.match(r.writes[0].p_reply,/BKG-QA.*Đã xác nhận/);
+ assert.match(r.writes[0].p_reply,/\/user#booking-detail\?id=/);
+});
 test('member source failure/mismatched owner never falls back to model or fabricated zero',async()=>{
  for(const opts of [{sourceError:{code:'57014'}},{sourceError:{code:'42501'}},{sourceOwner:'someone-else'}]){const r=await invoke(opts);assert.notEqual(r.res.statusCode,200);assert.equal(r.models.length,0);assert.equal(r.writes.length,0);}
 });

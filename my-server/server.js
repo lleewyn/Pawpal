@@ -201,7 +201,6 @@ const {
     handleCsat
 } = chatApi;
 const chatActionsApi = require('./scripts/api/chat_actions.js');
-const chatEvaluationsApi = require('./scripts/api/chat_evaluations.js');
 const { getChatConfig, updateChatConfig } = require('./scripts/api/chat_config.js');
 
 app.all('/api/admin-chat', require('./api/admin-chat.js'));
