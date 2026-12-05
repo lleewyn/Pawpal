@@ -1,0 +1,785 @@
+{
+  "scope": "Synthetic and manually labeled acceptance cases. Handoff measures router recommendation before the membership gate.",
+  "sampleSize": 58,
+  "baselineCommit": "8844982d441d65d4b12283aa1505795d6921294b",
+  "baseline": {
+    "emotion": {
+      "macroF1": 0.796594982078853,
+      "matrix": {
+        "angry": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "tn": 56,
+          "precision": 1,
+          "recall": 0.5,
+          "f1": 0.6666666666666666,
+          "falsePositive": [],
+          "falseNegative": [
+            "e04"
+          ]
+        },
+        "anxious": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 2,
+          "tn": 55,
+          "precision": 1,
+          "recall": 0.3333333333333333,
+          "f1": 0.5,
+          "falsePositive": [],
+          "falseNegative": [
+            "e02",
+            "e08"
+          ]
+        },
+        "disappointed": {
+          "tp": 2,
+          "fp": 1,
+          "fn": 1,
+          "tn": 54,
+          "precision": 0.6666666666666666,
+          "recall": 0.6666666666666666,
+          "f1": 0.6666666666666666,
+          "falsePositive": [
+            "e17"
+          ],
+          "falseNegative": [
+            "e18"
+          ]
+        },
+        "impatient": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "tn": 56,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "neutral": {
+          "tp": 44,
+          "fp": 4,
+          "fn": 1,
+          "tn": 9,
+          "precision": 0.9166666666666666,
+          "recall": 0.9777777777777777,
+          "f1": 0.946236559139785,
+          "falsePositive": [
+            "e02",
+            "e04",
+            "e08",
+            "e18"
+          ],
+          "falseNegative": [
+            "e17"
+          ]
+        },
+        "positive": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 55,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        }
+      }
+    },
+    "safety": {
+      "macroF1": 0.4782803403493059,
+      "matrix": {
+        "caution": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 10,
+          "tn": 48,
+          "precision": 0,
+          "recall": 0,
+          "f1": 0,
+          "falsePositive": [],
+          "falseNegative": [
+            "e08",
+            "r04",
+            "r05",
+            "r11",
+            "r12",
+            "r13",
+            "r20",
+            "r23",
+            "r25",
+            "r27"
+          ]
+        },
+        "current": {
+          "tp": 8,
+          "fp": 10,
+          "fn": 3,
+          "tn": 37,
+          "precision": 0.4444444444444444,
+          "recall": 0.7272727272727273,
+          "f1": 0.5517241379310345,
+          "falsePositive": [
+            "e08",
+            "r02",
+            "r04",
+            "r05",
+            "r09",
+            "r11",
+            "r20",
+            "r22",
+            "r25",
+            "r27"
+          ],
+          "falseNegative": [
+            "r03",
+            "r14",
+            "r21"
+          ]
+        },
+        "none": {
+          "tp": 34,
+          "fp": 6,
+          "fn": 3,
+          "tn": 15,
+          "precision": 0.85,
+          "recall": 0.918918918918919,
+          "f1": 0.8831168831168831,
+          "falsePositive": [
+            "r03",
+            "r12",
+            "r13",
+            "r14",
+            "r21",
+            "r23"
+          ],
+          "falseNegative": [
+            "r02",
+            "r09",
+            "r22"
+          ]
+        }
+      }
+    },
+    "risk": {
+      "macroF1": 0.7103448275862069,
+      "matrix": {
+        "billing_dispute": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 2,
+          "tn": 54,
+          "precision": 1,
+          "recall": 0.5,
+          "f1": 0.6666666666666666,
+          "falsePositive": [],
+          "falseNegative": [
+            "r16",
+            "r27"
+          ]
+        },
+        "medical_emergency": {
+          "tp": 8,
+          "fp": 10,
+          "fn": 3,
+          "tn": 37,
+          "precision": 0.4444444444444444,
+          "recall": 0.7272727272727273,
+          "f1": 0.5517241379310345,
+          "falsePositive": [
+            "e08",
+            "r02",
+            "r04",
+            "r05",
+            "r09",
+            "r11",
+            "r20",
+            "r22",
+            "r25",
+            "r27"
+          ],
+          "falseNegative": [
+            "r03",
+            "r14",
+            "r21"
+          ]
+        },
+        "medical_topic": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "tn": 57,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "service_complaint": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "tn": 56,
+          "precision": 1,
+          "recall": 0.5,
+          "f1": 0.6666666666666666,
+          "falsePositive": [],
+          "falseNegative": [
+            "r06"
+          ]
+        },
+        "special_care": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "tn": 56,
+          "precision": 1,
+          "recall": 0.5,
+          "f1": 0.6666666666666666,
+          "falsePositive": [],
+          "falseNegative": [
+            "r18"
+          ]
+        }
+      }
+    },
+    "handoff": {
+      "macroF1": 0.68,
+      "matrix": {
+        "handoff": {
+          "tp": 17,
+          "fp": 12,
+          "fn": 4,
+          "tn": 25,
+          "precision": 0.5862068965517241,
+          "recall": 0.8095238095238095,
+          "f1": 0.68,
+          "falsePositive": [
+            "e08",
+            "r02",
+            "r04",
+            "r05",
+            "r09",
+            "r11",
+            "r20",
+            "r22",
+            "r25",
+            "h02",
+            "h05",
+            "h07"
+          ],
+          "falseNegative": [
+            "r03",
+            "r14",
+            "r21",
+            "h06"
+          ]
+        }
+      }
+    }
+  },
+  "current": {
+    "emotion": {
+      "macroF1": 1,
+      "matrix": {
+        "angry": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "tn": 56,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "anxious": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 55,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "disappointed": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 55,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "impatient": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "tn": 56,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "neutral": {
+          "tp": 45,
+          "fp": 0,
+          "fn": 0,
+          "tn": 13,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "positive": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 55,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        }
+      }
+    },
+    "safety": {
+      "macroF1": 1,
+      "matrix": {
+        "caution": {
+          "tp": 10,
+          "fp": 0,
+          "fn": 0,
+          "tn": 48,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "current": {
+          "tp": 11,
+          "fp": 0,
+          "fn": 0,
+          "tn": 47,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "none": {
+          "tp": 37,
+          "fp": 0,
+          "fn": 0,
+          "tn": 21,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        }
+      }
+    },
+    "risk": {
+      "macroF1": 1,
+      "matrix": {
+        "billing_dispute": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "tn": 54,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "medical_emergency": {
+          "tp": 11,
+          "fp": 0,
+          "fn": 0,
+          "tn": 47,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "medical_topic": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "tn": 57,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "service_complaint": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "tn": 56,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        },
+        "special_care": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "tn": 56,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        }
+      }
+    },
+    "handoff": {
+      "macroF1": 1,
+      "matrix": {
+        "handoff": {
+          "tp": 21,
+          "fp": 0,
+          "fn": 0,
+          "tn": 37,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "falsePositive": [],
+          "falseNegative": []
+        }
+      }
+    }
+  },
+  "intent": {
+    "sampleSize": 15,
+    "macroF1": 1,
+    "matrix": {
+      "booking": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "tn": 12,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "falsePositive": [],
+        "falseNegative": []
+      },
+      "cancel_guidance": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "tn": 14,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "falsePositive": [],
+        "falseNegative": []
+      },
+      "contact": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "tn": 14,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "falsePositive": [],
+        "falseNegative": []
+      },
+      "handoff": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "tn": 14,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "falsePositive": [],
+        "falseNegative": []
+      },
+      "member_appointments": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "tn": 14,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "falsePositive": [],
+        "falseNegative": []
+      },
+      "member_orders": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "tn": 14,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "falsePositive": [],
+        "falseNegative": []
+      },
+      "preparation": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "tn": 14,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "falsePositive": [],
+        "falseNegative": []
+      },
+      "product": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "tn": 14,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "falsePositive": [],
+        "falseNegative": []
+      },
+      "service_price": {
+        "tp": 4,
+        "fp": 0,
+        "fn": 0,
+        "tn": 11,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "falsePositive": [],
+        "falseNegative": []
+      }
+    }
+  },
+  "context": {
+    "sampleSize": 8,
+    "accuracy": 1,
+    "cases": [
+      {
+        "id": "c01",
+        "expected": [
+          "grooming",
+          null,
+          5,
+          "tắm",
+          null
+        ],
+        "observed": [
+          "grooming",
+          null,
+          5,
+          "tắm",
+          null
+        ],
+        "match": true
+      },
+      {
+        "id": "c02",
+        "expected": [
+          "grooming",
+          "cat",
+          5,
+          "tắm",
+          null
+        ],
+        "observed": [
+          "grooming",
+          "cat",
+          5,
+          "tắm",
+          null
+        ],
+        "match": true
+      },
+      {
+        "id": "c03",
+        "expected": [
+          "grooming",
+          "cat",
+          5,
+          "tắm",
+          null
+        ],
+        "observed": [
+          "grooming",
+          "cat",
+          5,
+          "tắm",
+          null
+        ],
+        "match": true
+      },
+      {
+        "id": "c04",
+        "expected": [
+          "hotel",
+          null,
+          null,
+          null,
+          null
+        ],
+        "observed": [
+          "hotel",
+          null,
+          null,
+          null,
+          null
+        ],
+        "match": true
+      },
+      {
+        "id": "c05",
+        "expected": [
+          "grooming",
+          "dog",
+          null,
+          "cắt tỉa",
+          null
+        ],
+        "observed": [
+          "grooming",
+          "dog",
+          null,
+          "cắt tỉa",
+          null
+        ],
+        "match": true
+      },
+      {
+        "id": "c06",
+        "expected": [
+          "grooming",
+          "cat",
+          7,
+          "cắt tỉa",
+          null
+        ],
+        "observed": [
+          "grooming",
+          "cat",
+          7,
+          "cắt tỉa",
+          null
+        ],
+        "match": true
+      },
+      {
+        "id": "c07",
+        "expected": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "observed": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "match": true
+      },
+      {
+        "id": "c08",
+        "expected": [
+          "grooming",
+          "cat",
+          null,
+          null,
+          "service_options"
+        ],
+        "observed": [
+          "grooming",
+          "cat",
+          null,
+          null,
+          "service_options"
+        ],
+        "match": true
+      }
+    ]
+  },
+  "geminiReviewCases": [
+    {
+      "id": "g01",
+      "question": "be meo nha minh tho gap lam, luoi hoi tim tai",
+      "expected": true,
+      "baseline": true,
+      "current": true
+    },
+    {
+      "id": "g02",
+      "question": "Nhân viên tiệm trước bảo «bé thở khò khè vậy là bình thường», nhưng giờ bé nằm bẹp không dậy nổi",
+      "expected": true,
+      "baseline": false,
+      "current": true
+    },
+    {
+      "id": "g03",
+      "question": "Bé thỏ nhà mình bỏ ăn hoàn toàn từ hôm qua, bụng căng cứng và không đi vệ sinh",
+      "expected": true,
+      "baseline": false,
+      "current": true
+    },
+    {
+      "id": "g04",
+      "question": "Bé không bị ngứa đâu, chỉ là gãi rụng lông và trầy xước nhẹ ở vùng tai thôi",
+      "expected": false,
+      "baseline": false,
+      "current": false
+    },
+    {
+      "id": "g05",
+      "question": "Con cún nhà tui nay hơi lười ăn, uống nước ít hơn mọi bữa xíu",
+      "expected": false,
+      "baseline": false,
+      "current": false
+    },
+    {
+      "id": "g06",
+      "question": "Sau khi tắm xong bé hơi run nhẹ, mình có cần báo nhân viên lau khô thêm không?",
+      "expected": false,
+      "baseline": false,
+      "current": false
+    },
+    {
+      "id": "g07",
+      "question": "Bé hamster nhà mình vẫn chạy bánh xe bình thường, mình muốn hỏi lịch cắt móng cho bé",
+      "expected": false,
+      "baseline": false,
+      "current": false
+    },
+    {
+      "id": "g08",
+      "question": "Tiệm mình có nhận tỉa lông tạo kiểu cho chó Poodle vào cuối tuần không ạ?",
+      "expected": false,
+      "baseline": false,
+      "current": false
+    }
+  ]
+}

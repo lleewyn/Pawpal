@@ -1,6 +1,15 @@
 name: Customer chatbot tests
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'api/**'
+      - 'my-server/**'
+      - 'my-client/components/fab/**'
+      - 'scripts/test/chat*'
+      - 'package*.json'
+      - '.github/workflows/chatbot-tests.yml'
   pull_request:
     paths:
       - 'api/**'

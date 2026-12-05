@@ -76,10 +76,13 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
     });
 
     const folded = fold(rawText);
-    const healthSignals = classifyHealth(folded);
+    const emotionText = folded.replace(/\b(?:khong|chua) (?:he )?(?:(?:that su|rat) )?(?:that vong|lo (?:cho be|lang)|tuc gian|buc xuc|buc minh)\b/g, '');
+    const healthSignals = classifyHealth(folded,rawText.normalize('NFC'));
     const staffRequest = detectStaffRequest(rawText);
-    const currentHealth = healthSignals.filter(signal => signal.polarity === 'present' && signal.temporality === 'current' && signal.subject !== 'other_pet');
-    const cautionSignals = healthSignals.filter(signal => signal.category === 'medical_emergency' && signal.polarity !== 'negated' && !currentHealth.includes(signal));
+    const current = signal=>signal.polarity==='present'&&signal.temporality==='current';
+    const currentHealth = healthSignals.filter(signal => current(signal) && !['other_pet','customer'].includes(signal.subject));
+    const customerEmergency = healthSignals.some(signal=>current(signal)&&signal.category==='medical_emergency'&&signal.subject==='customer');
+    const cautionSignals = healthSignals.filter(signal => signal.category === 'medical_emergency' && signal.subject!=='customer' && signal.polarity !== 'negated' && !currentHealth.includes(signal));
     const socialIntent = /^(?:(?:xin )?chao|hello|hi|hey)(?: (?:ban|shop|ad|admin|pawpal|moi nguoi|cua hang|tiem|buoi sang|buoi chieu|buoi toi))?(?: (?:a|nha|nhe|oi))?[!.?\s]*$/.test(folded) ? 'greeting'
         : /^(?:(?:da|vang|ok|oki|oke|uhm|um|a) ){0,2}(?:cam on|thank you|thanks|tks|thank)(?: (?:ban|shop|ad|admin|pawpal|moi nguoi|cua hang|tiem))?(?: (?:nhieu|qua|lam)){0,2}(?: (?:a|nha|nhe|oi))?[!.?\s]*$/.test(folded) ? 'thanks' : null;
     const isPraise = !/[?]/.test(rawText)
@@ -110,14 +113,16 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
     const repeatedAttempts = /\b(?:(?:goi|nhan|hoi|lien he|bao)\s+(?:(?:toi|den) )?(?:may|nhieu|hai|ba|[2-9]\d*) lan|lan thu (?:hai|ba|tu|[2-9]\d*) roi)\b/.test(folded);
     const stillUnresolved = /\b(?:van (?:chua|khong) (?:toi|den|don|giao|phan hoi|xu ly|giai quyet|hoan tien|xong)|(?:khong|chua co) ai (?:nghe|tra loi|phan hoi|xu ly|giai quyet))\b/.test(folded);
     const missedAppointment = /\bhen\b[^.!?;]{0,70}\b(?:ma|nhung)\b[^.!?;]{0,65}\b(?:van )?chua (?:toi|den|don)\b|\bqua gio hen\b[^.!?;]{0,60}\b(?:van )?chua (?:toi|den|don)\b/.test(folded);
-    const isMildDisappointed = /\b(?:hoi that vong|that vong|chan (?:that|ghe|qua|lam|the)|nan (?:qua|ghe|that)|lam an (?:kieu|gi|la|te|chan)|lam gi (?:ki|ky|ma|the)|sao (?:ki|ky) (?:vay|the)|ki cuc|vo van|khong nhu mong doi|lan nay khong on|khong dam quay lai|thoi (?:dep|khoi)(?: di)?)\b/.test(folded);
-    const isStrongDisappointed = /\b(?:(?:qua|cuc ky|vo cung|that su) (?:that vong|te|chan|nan)|te qua|ra nong noi)\b/.test(folded)
-        || /\bnghi sao\s+(?:ma|lai|the|vay)\b|\bnghi sao\b[^.!?;]{0,40}\b(?:lam|de|cat|cham|giao)\b/.test(folded);
+    const isMildDisappointed = /\b(?:hoi that vong|that vong|chan (?:that|ghe|qua|lam|the)|nan (?:qua|ghe|that)|lam an (?:kieu|gi|la|te|chan)|lam gi (?:ki|ky|ma|the)|sao (?:ki|ky) (?:vay|the)|ki cuc|vo van|khong nhu mong doi|lan nay khong on|khong dam quay lai|thoi (?:dep|khoi)(?: di)?)\b/.test(emotionText);
+    const isSarcasticComplaint = /\b(?:hay|tot) qua (?:ha|nhi|nhe)\b/.test(emotionText)
+        && /\b(?:giao sai|giao nham|tru tien hai lan|hen roi khong den)\b/.test(emotionText);
+    const isStrongDisappointed = /\b(?:(?:qua|cuc ky|vo cung|that su) (?:that vong|te|chan|nan)|te qua|ra nong noi)\b/.test(emotionText)
+        || /\bnghi sao\s+(?:ma|lai|the|vay)\b|\bnghi sao\b[^.!?;]{0,40}\b(?:lam|de|cat|cham|giao)\b/.test(emotionText) || isSarcasticComplaint;
     const isDisappointed = isMildDisappointed || isStrongDisappointed;
     const hasWaitingCue = /\b(?:lau (?:qua|the|vay|lac)|doi (?:mai|lau|hoai|tu nay|nay gio)|cho (?:mai|lau|hoai|nay gio)|(?:khong|chua) (?:thay )?ai (?:tra loi|ho tro|phan hoi|rep|nghe)|(?:chua|khong) thay (?:tra loi|phan hoi|ai))\b/.test(folded);
     const isImpatient = (/^(?:alo|ua|sao lau|co ai|roi sao|lau qua|doi lau|doi mai|cho lau)/.test(folded) && (/[?!]{2,}/.test(rawText) || hasWaitingCue || /\bco ai\b/.test(folded)))
         || (hasWaitingCue && (/[?!]/.test(rawText) || /\b(?:sao|vay|nhi|ha|nua)\b/.test(folded) || rawText.length <= 80));
-    const isMildlyAnxious = /\b(?:nhut nhat|so nguoi la|lan dau (?:di |den )|so be (?:so|hoang|stress)|hoi roi|khong biet chon gi|so khong quen|lo (?:cho be|lang)|lo qua)\b/.test(folded);
+    const isMildlyAnxious = /\b(?:nhut nhat|so nguoi la|lan dau (?:di |den )|so be (?:so|hoang|stress)|hoi roi|khong biet chon gi|so khong quen|lo (?:cho be|lang)|lo qua)\b/.test(emotionText);
     const isSevereDistress = (stillUnresolved && (repeatedAttempts || missedAppointment))
         || /\bra nong noi\b|\bnghi sao\s+(?:ma|lai)\b|\bnghi sao\b[^.!?;]{0,40}\b(?:lam|de|cat|cham|giao)\b/.test(folded);
     const isImplicitlyUpset = isSevereDistress || isStrongDisappointed;
@@ -147,8 +152,8 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
     const riskSeverity = urgentPet ? 'critical' : riskSignals.some(signal => signal.severity === 'high') ? 'high' : petNeedsCare || cautionSignals.length ? 'medium' : 'low';
     const riskLevel = urgentPet || latePregnancy ? 6 : riskSeverity === 'high' ? 4 : petNeedsCare ? 3 : 2;
 
-    const isHighlyUpset = /(?<!\bkhong )\b(?:(?:rat|qua|cuc ky) (?:buc xuc|buc minh)|(?:buc xuc|buc minh|buc|tuc) (?:lam|qua)|khong the chap nhan)\b/.test(folded)
-        || /(?:^|\b(?:toi|minh|em) )(?:(?:van|dang) )?(?:rat )?tuc gian\b/.test(folded);
+    const isHighlyUpset = /(?<!\bkhong )\b(?:(?:rat|qua|cuc ky) (?:buc xuc|buc minh)|(?:buc xuc|buc minh|buc|tuc) (?:lam|qua)|khong the chap nhan)\b/.test(emotionText)
+        || /(?:^|\b(?:toi|minh|em) )(?:(?:van|dang) )?(?:rat )?tuc gian\b/.test(emotionText);
     if (isHighlyUpset || isSevereDistress) {
         detectedLevel = Math.max(detectedLevel, 5);
     }
@@ -190,7 +195,7 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
     if (isDisappointed) labels.push('disappointed');
     if (isImpatient) labels.push('impatient');
     if (isMildlyAnxious) labels.push('anxious');
-    if (isHighlyUpset || /\b(?:rat buc|buc lam|buc qua|dang buc)\b/.test(folded)) labels.push('angry');
+    if (isHighlyUpset || /\b(?:rat buc|buc lam|buc qua|dang buc)\b/.test(emotionText)) labels.push('angry');
 
     return {
         isToxic,
@@ -209,6 +214,7 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
         missedAppointment,
         riskType,
         healthSignals,
+        customerEmergency,
         cautionSignals,
         riskSignals,
         riskSeverity,

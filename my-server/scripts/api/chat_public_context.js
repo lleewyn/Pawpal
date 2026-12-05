@@ -6,6 +6,8 @@ const topics={grooming:/\b(?:spa|grooming|tam(?: ve sinh)?|cat tia|may say)\b/,h
 const suggestions={grooming:'Tắm cắt tỉa, chuẩn bị trước khi đưa bé đến',hotel:'Lưu trú khách sạn thú cưng',taxi:'Dịch vụ đưa đón thú cưng',products:'Sản phẩm PawPal'};
 const privateTopic=/\b(?:so du|ho so|mat khau|ma otp|so tai khoan|doanh thu|don hang cua|diem cua)\b/;
 const asksForOptions=/^(?:(?:vay|the)[, ]+)?(?:phuong an (?:tiep theo|nao|khac)|co (?:cach|lua chon) nao khac|cu the (?:la sao|la gi|lam the nao))\b/;
+const priceQuestion=/\b(?:gia|phi|bao nhieu|chi phi)\b/;
+const trimQuestion=/\b(?:cat tia|tia long|lam gon (?:bo )?long)\b/;
 
 function isPublicFollowup(question){
     const q=fold(question);
@@ -16,13 +18,15 @@ function isPublicFollowup(question){
 
 function publicFacts(question){
     const q=fold(question);
-    const weight=q.match(/\b(\d{1,3}(?:[.,]\d{1,2})?)\s*kg\b/)?.[1];
-    const kg=weight?Number(weight.replace(',','.')):null;
+    const weights=[...new Set(Array.from(q.matchAll(/\b(\d{1,3}(?:[.,]\d{1,2})?)\s*kg\b/g),m=>Number(m[1].replace(',','.'))).filter(kg=>kg>0&&kg<=200))];
     const serviceText=q.replace(/\b(?:tam su|tam trang|an tam|yen tam|quan tam)\b/g,'');
-    const topic=Object.keys(topics).find(name=>topics[name].test(serviceText));
+    const trim=trimQuestion.test(serviceText), bath=/\btam\b/.test(serviceText);
+    const topic=Object.keys(topics).find(name=>topics[name].test(serviceText))||(trim?'grooming':undefined);
     const isCat=/\b(?:meo|cat)\b/.test(q.replace(/\bcat tia\b/g,'')),isDog=/chó|cún/iu.test(question)||/\b(?:cun|dog|cho con|cho lon|cho nho)\b/.test(q);
     const concern=/\b(?:so tieng may say|so may say|so tieng on)\b/.test(q)?'dryer_anxiety':/\b(?:nhut nhat|so stress|khong hop tac|lan dau di spa)\b/.test(q)?'handling_anxiety':undefined;
-    return {topic:concern&&!topic?'grooming':topic,pet: isCat!==isDog?(isCat?'cat':'dog'):undefined,kg:kg>0&&kg<=200?kg:undefined,concern};
+    return {topic:concern&&!topic?'grooming':topic,pet:isCat!==isDog?(isCat?'cat':'dog'):undefined,
+        kg:weights.length===1?weights[0]:undefined,weightConflict:weights.length>1,concern,asksPrice:priceQuestion.test(q),
+        groomingService:topic==='grooming'&&trim!==bath?(trim?'cắt tỉa':'tắm'):undefined};
 }
 
 function buildSafeConversationContext(question,recent=[],{recentConversation=true,emotion=[],status,stored}={}){
@@ -46,17 +50,18 @@ function buildSafeConversationContext(question,recent=[],{recentConversation=tru
     const pet=sources.find(facts=>facts.pet)?.pet;
     // On a species change the previous pet's weight must not be carried over.
     const petChanged=current.pet&&previous.some(facts=>facts.pet&&facts.pet!==current.pet);
-    const kg=current.kg||(!petChanged?previous.find(facts=>facts.kg&&(!pet||!facts.pet||facts.pet===pet))?.kg:undefined);
-    const concern=sources.find(facts=>facts.concern)?.concern;
+    const kg=current.kg||(!petChanged&&!current.weightConflict?previous.find(facts=>facts.kg&&(!pet||!facts.pet||facts.pet===pet))?.kg:undefined);
+    const concern=petChanged?current.concern:sources.find(facts=>facts.concern)?.concern;
     const intents=[];
     if(/\b(?:dat lich|dat phong)\b/.test(q))intents.push('booking');
-    if(/\bgia\b|bao nhieu|chi phi/.test(q))intents.push('service_price');
+    if(current.asksPrice||(current.kg||current.pet)&&!current.concern&&previous.some(facts=>facts.asksPrice))intents.push('service_price');
     if(!intents.length)intents.push('consultation');
     const tone=concern||emotion.includes('anxious')?'anxious':emotion.includes('disappointed')||emotion.includes('angry')?'upset':'neutral';
     let focus;
     if(activeTopic==='grooming'&&concern&&asksForOptions.test(q))focus='service_options';
     else if(concern&&/\b(?:khong the tiep tuc|khong tiep tuc|van hoang|van so|van khong hop tac)\b/.test(q))focus='if_service_stops';
-    return {schema_version:1,active_topic:activeTopic,active_intents:intents,confirmed_facts:{...(pet?{pet_type:pet}:{}),...(kg?{weight_kg:kg}:{}),...(concern?{concern}:{})},
+    const groomingService=activeTopic==='grooming'?sources.find(facts=>facts.groomingService)?.groomingService:undefined;
+    return {schema_version:1,active_topic:activeTopic,active_intents:intents,confirmed_facts:{...(pet?{pet_type:pet}:{}),...(kg?{weight_kg:kg}:{}),...(concern?{concern}:{}),...(groomingService?{grooming_service:groomingService}:{})},
         pending_slots:intents.includes('service_price')&&!kg?['weight_kg']:[],tone_hint:tone,...(focus?{focus}:{}),handoff_state:['waiting_agent','agent_handling'].includes(status)?'staff':'bot'};
 }
 

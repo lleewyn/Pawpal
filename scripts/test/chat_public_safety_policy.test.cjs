@@ -71,3 +71,34 @@ test('configured sentiment matches complete normalized phrases and ignores clear
     assert.equal(evaluate('Shop quay roi khach', [], rules).detectedLevel, 5);
     assert.equal(evaluate('Tôi không nói shop quấy rối ai', [], rules).shouldHandover, false);
 });
+
+test('an indirect uncertain symptom uses bounded clarification while an independent present alert bypasses AI', async () => {
+    const { clarifyHealth, needsHealthClarification, parseRiskCandidate } = require('../../my-server/scripts/api/chat_public_risk.js');
+    const question = 'Mình không rõ bé có phải gắng sức để hít vào không. Email linh@example.test';
+    const result = evaluate(question);
+    assert.equal(needsHealthClarification(question, result), true);
+    const candidate = { family: 'breathing', polarity: 'uncertain', time: 'current', subject: 'pet', evidence: 'gắng sức để hít vào' };
+    const calls = [];
+    const reply = await clarifyHealth(question, async (...args) => { calls.push(args); return JSON.stringify(candidate); });
+    assert.equal(calls.length, 1);
+    assert.doesNotMatch(calls[0][0], /linh@example/);
+    assert.deepEqual(calls[0].slice(1), [{}, [], { audience: 'customer_risk' }]);
+    assert.match(reply, /gắng sức để thở/);
+    assert.match(reply, /Nếu có.*liên hệ ngay.*thú y/s);
+    assert.equal(parseRiskCandidate(JSON.stringify({...candidate, evidence:'bé co giật'}), question), null);
+    assert.equal(parseRiskCandidate(JSON.stringify({...candidate, family:'bleeding'}), question), null);
+    assert.equal(parseRiskCandidate(JSON.stringify({...candidate, action:'handoff'}), question), null);
+    assert.match(await clarifyHealth(question, async () => { throw Error('provider'); }), /liên hệ ngay.*thú y/);
+    for (const text of ['Bé không khó thở, nhưng đang thở gấp', 'Bé thở không ra hơi', 'Không cần chuyển nhân viên, chỉ hỏi giá']) {
+        assert.equal(needsHealthClarification(text, evaluate(text)), false, text);
+    }
+    const neighbor = evaluate('Mèo nhà hàng xóm thở không ra hơi, bé nhà tôi vẫn bình thường');
+    assert.equal(neighbor.riskType, 'none');
+    assert.equal(neighbor.cautionSignals[0].subject, 'other_pet');
+    assert.equal(evaluate('Bé thỏ nhà mình bỏ ăn, bụng căng cứng và không đi vệ sinh').riskType, 'medical_emergency');
+    assert.equal(evaluate('Bé thở đều, bỏ ăn và bụng căng cứng').riskType, 'special_care');
+    assert.equal(evaluate('Tôi đang khó thở').customerEmergency, true);
+    assert.equal(evaluate('Tôi đang khó thở').riskType, 'none');
+    assert.equal(evaluate('Bé nhà mình đang khó thở').customerEmergency, false);
+    assert.equal(evaluate('Bé nhà mình đang khó thở').riskType, 'medical_emergency');
+});

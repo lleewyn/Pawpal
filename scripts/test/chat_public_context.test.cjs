@@ -49,6 +49,18 @@ test('new topic and new pet replace prior context, with no inherited conflicting
     assert.equal(newPet.confirmed_facts.weight_kg, undefined);
     const vet = guest.plan('Chó 8kg nhé', ['Tư vấn tắm cho mèo 3kg']);
     assert.deepEqual(vet.request, { kind: 'grooming', weight: 8, pet: 'dog', query: 'tắm' });
+    const differentPet = buildSafeConversationContext('Chó nhé', ['Mèo sợ tiếng máy sấy ở spa.']);
+    assert.equal(differentPet.confirmed_facts.concern, undefined);
+});
+
+test('a weight correction keeps the grooming action and incompatible weights ask for confirmation', () => {
+    const previous = ['Làm gọn bộ lông cho mèo 5kg thì phí bao nhiêu?'];
+    const state = buildSafeConversationContext('Bé 7kg thì sao?', previous);
+    assert.deepEqual(state.active_intents, ['service_price']);
+    assert.deepEqual(state.confirmed_facts, { pet_type: 'cat', weight_kg: 7, grooming_service: 'cắt tỉa' });
+    const conflict = guest.plan('Mèo 5kg hay 7kg thì giá cắt tỉa bao nhiêu?');
+    assert.equal(conflict.request, undefined);
+    assert.match(conflict.reply, /xác nhận cân nặng/);
 });
 
 test('a stored projection fills a long chain of short follow-ups without reviving a changed topic', () => {

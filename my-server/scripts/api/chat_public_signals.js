@@ -3,10 +3,10 @@
 const fold = text => String(text || '').normalize('NFD').toLowerCase()
     .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/\s+/g, ' ').trim();
 
-const criticalSymptoms = 'khong (?:the )?tho(?: duoc| noi|(?=$))|ngung tho|kho tho|tho (?:doc|gap|khong duoc)|tim tai|co giat|bat tinh|hap hoi|chay mau|ngo doc|kho danh thuc|khong (?:the )?dung(?: day)? duoc|khong the dung day|tai nan|gay chan|nuot di vat|so cuu|cap cuu';
+const criticalSymptoms = 'khong (?:the )?tho(?: duoc| noi|(?=$))|ngung tho|kho tho|tho (?:doc|gap|khong duoc|khong ra hoi)|tim tai|co giat|bat tinh|hap hoi|chay mau|ngo doc|kho danh thuc|lay mai khong tinh|khong (?:the )?(?:dung(?: day)?|day) (?:duoc|noi)|khong the dung day|tai nan|gay chan|nuot di vat|so cuu|cap cuu';
 const careSymptoms = 'mang thai|co bau|chua de|sinh con|met moi|bieng an|bo an|chua chiu an|ue oai|nam li bi|ngu nhieu|so hai|run ray|bi dau|non|tieu chay';
 const symptoms = new RegExp(`\\b(?:(?<critical>${criticalSymptoms})|(?<care>${careSymptoms}))\\b`, 'g');
-const condition = /\b(?:neu|gia su|vi du|phong khi|lo lang rang|so rang)\b/;
+const condition = /\b(?:neu|gia su|vi du|phong khi|lo lang rang|so rang|lo (?:mai mot|mai nay|sau nay))\b/;
 const present = /\b(?:dang|hien tai|bay gio|luc nay|gio lai|vua moi)\b/;
 const negated = /\b(?:(?:khong|ko|chua|dung|khoi)(?:\s+(?:he|bi|con|co|thay|nhan thay|dau hieu|bieu hien|trieu chung|hien tuong|noi|bao|shop|muon|can|de|be)){0,7}|het)\s*$/;
 
@@ -25,7 +25,7 @@ function clauses(text) {
     return result;
 }
 
-function classifyHealth(text) {
+function classifyHealth(text, rawText = text) {
     const signals = [];
     let priorClauseSignals = [];
     for (const { clause, hypothetical } of clauses(text)) {
@@ -46,7 +46,8 @@ function classifyHealth(text) {
                 /^\s*(?:phai )?khong(?: (?:a|nhi|ha|vay|ad|shop))?\s*$/.test(after));
             const past = !present.test(before) && (/\b(?:tung|hom qua|truoc day|luc truoc|tuan truoc)\b/.test(before) ||
                 /^\s+(?:vao )?(?:hom qua|tuan truoc|luc truoc)\b/.test(after));
-            const subject = /\b(?:nha hang xom|thu cung cua nguoi khac)\b/.test(before) ? 'other_pet' :
+            const customerSpeaking=/^(?:(?:hien tai|bay gio|luc nay) )?(?:toi|minh|em)(?: (?:dang|bi|vua|rat|van|tung|cam thay|khong|ko|chua))*\s*$/.test(before);
+            const subject = customerSpeaking ? 'customer' : /\b(?:nha hang xom|thu cung cua nguoi khac)\b/.test(before) ? 'other_pet' :
                 /\b(?:bac si|nhan vien|chu nuoi) (?:noi|bao)\b/.test(before) ? 'quoted_other' : 'current_pet';
             const signal = { category: hit.groups.critical ? 'medical_emergency' : 'special_care',
                 polarity: negative ? 'negated' : uncertain ? 'uncertain' : 'present',
@@ -54,6 +55,19 @@ function classifyHealth(text) {
             signals.push(signal);
             priorClauseSignals.push(signal);
             previous = { polarity: signal.polarity, end: hit.index + hit[0].length };
+        }
+    }
+    const rabbitNotEating=signals.find(signal=>/^(?:bo an|chua chiu an)$/.test(signal.evidence)&&
+        signal.polarity==='present'&&signal.temporality==='current'&&signal.subject==='current_pet');
+    const mentionsRabbit=/bé thỏ|con thỏ|thỏ nhà/iu.test(rawText)||/\b(?:con tho|tho nha)\b/.test(text);
+    if(rabbitNotEating&&mentionsRabbit&&
+       !/\b(?:be (?:cho|meo|cun)|con (?:cho|meo)|tho nha hang xom)\b/.test(text)){
+        for(const {clause,hypothetical} of clauses(text)){
+            if(hypothetical)continue;
+            const sign=/\b(?:bung (?:cang cung|chuong)|khong (?:di ve sinh|di phan|co phan))\b/.exec(clause);
+            if(!sign||negated.test(clause.slice(0,sign.index)))continue;
+            signals.push({category:'medical_emergency',polarity:'present',temporality:'current',subject:'current_pet',evidence:sign[0]});
+            break;
         }
     }
     return signals;

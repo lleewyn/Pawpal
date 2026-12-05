@@ -1,5 +1,6 @@
 'use strict';
 const catalog=require('./chat_public_catalog.js');
+const {publicFacts}=require('./chat_public_context.js');
 const fold=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/\bhotle\b|\bhottel\b/g,'hotel').replace(/\bdatlich\b/g,'dat lich').replace(/\bpawpoints?\b/g,'paw points').replace(/\bbao nhiu\b|\bbn\b/g,'bao nhieu').replace(/\s+/g,' ').trim();
 const group=q=>{
  if(/sau khi (?:tam|cat tia|lam)|sau (?:tam|cat tia)|met moi|bieng an|bo an|ue oai|nam li bi|ngu nhieu|lo qua|non |sot |chay mau|vet thuong|gay chan|co giat|bi dau/.test(q))return null;
@@ -61,6 +62,8 @@ function plan(question,recent=[]){
   return route;
  }
  if(multiplePets)return faq('Tôi có thể đặt lịch cho nhiều bé không?','booking');
+ const sizing=publicFacts(question);
+ if((kind==='grooming'||sizing.topic==='grooming')&&sizing.weightConflict)return {reply:'Bạn xác nhận cân nặng hiện tại của bé giúp PawPal nhé, để mình tra đúng mức giá.',understood:false};
  if(/goi chinh|dich vu.*kem|nhieu dich vu/.test(q))return faq('Tôi có thể sử dụng nhiều dịch vụ cho bé cùng lúc không?','booking');
  if(/dat lich|dat phong|dat o dau|cach dat|dat nhu the nao/.test(q)&&!/gia|bao nhieu|so sanh/.test(q))return faq('Đặt lịch PawPal như thế nào?','booking');
  if(/cach mua|mua o dau|mua nhu the nao|thanh toan/.test(q)&&!productQuestion)return faq('Khách vãng lai mua hàng như thế nào?','buy');

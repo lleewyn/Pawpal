@@ -24,7 +24,8 @@ function planFromModel(value,question){
     const booking=data.intents.includes('booking')&&/\b(?:dat|hen|book)\b/.test(q);
     const price=data.intents.includes('service_price')&&/\b(?:gia|phi|bao tien|bao nhieu)\b/.test(q);
     if(!booking&&!price)return null;
-    const {pet,kg}=publicFacts(question);
+    const {pet,kg,topic,weightConflict}=publicFacts(question);
+    if(weightConflict||(services.includes(topic)&&topic!==data.service))return null;
     const bookingGuidance=booking?'Bạn chọn dịch vụ và khung giờ ở [trang đặt lịch](/booking). PawPal chưa xác nhận lịch trống qua chat.':null;
     const asksForTrim=/\b(?:cat tia|tia long|lam gon (?:bo )?long)\b/.test(q);
     const asksForBath=/\btam\b/.test(q);

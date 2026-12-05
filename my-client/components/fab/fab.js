@@ -29,6 +29,7 @@ function initFab(){
  const tokenKey='pawpal_chat_guest_v1';let guest=localStorage.getItem(tokenKey);let issued=Number(localStorage.getItem(tokenKey+'_at'));
  if(!guest||!issued||Date.now()-issued>7*86400000){guest=crypto.randomUUID()+crypto.randomUUID();issued=Date.now();localStorage.setItem(tokenKey,guest);localStorage.setItem(tokenKey+'_at',issued);}
  let identity='guest',epoch=0;const pending=new Set(),partReads=new Map();
+ let safetyNotice=null;
  const handoffKey='pawpal_chat_member_handoff_v1';let resumingHandoff=false;
  function pendingHandoff(){try{const value=JSON.parse(sessionStorage.getItem(handoffKey)||'null');if(value&&value.guestIssued===issued&&Date.now()-value.at>=0&&Date.now()-value.at<1800000&&/^[0-9a-f-]{36}$/i.test(value.conversation)&&typeof value.draft==='string'&&value.draft.length<=2000)return value;}catch{}sessionStorage.removeItem(handoffKey);return null;}
  function membershipPrompt(){
@@ -122,6 +123,12 @@ function initFab(){
   syncControls();
   const labels={bot_handling:'Hỗ trợ tự động',waiting_agent:'Đang chờ nhân viên',agent_handling:'Nhân viên đang hỗ trợ',resolved:'Đã hoàn tất',closed:'Đã đóng',completed:'Đã hoàn tất',blocked:'Tạm khóa'};
   notify(labels[status]||'Đang xử lý');$('fabChatTitleText').textContent='PawPal hỗ trợ';
+  const urgent=$('fabChatSafetyNotice');if(urgent){
+   urgent.hidden=!(safetyNotice&&safetyNotice.conversation===active&&safetyNotice.owner===identity);
+   if(!urgent.hidden)urgent.textContent=safetyNotice.care==='person'
+    ?'Bạn hãy gọi cấp cứu y tế tại nơi bạn đang ở hoặc nhờ người ở gần gọi giúp ngay. Đừng chờ phản hồi trong chat.'
+    :'Bạn hãy liên hệ ngay bác sĩ thú y hoặc cơ sở cấp cứu thú y gần nhất. Đừng chờ phản hồi trong chat.';
+  }
   const handoffNotice=$('fabHandoffNotice');if(handoffNotice){handoffNotice.hidden=!['waiting_agent','agent_handling'].includes(status);handoffNotice.textContent=status==='agent_handling'?'CSKH đã tiếp nhận cuộc trò chuyện.':'Đã chuyển cuộc trò chuyện sang chờ CSKH tiếp nhận.';if(!handoffNotice.hidden){$('fabSupportBoundary')?.classList.remove('is-collapsed');$('fabSupportToggleBtn')?.setAttribute('aria-expanded','true');}}
  }
  function remember(){if(active)sessionStorage.setItem('pawpal_chat_active_'+identity,active);}
@@ -209,7 +216,9 @@ function initFab(){
    await ensure();current(stamp);
    const mediaAssetIds=mediaDraft?.count()?await mediaDraft.prepare():(recovery?.mediaAssetIds||[]);current(stamp);
    persistRecovery({...recovery,mediaAssetIds});mediaDraft?.sent();sendStarted=true;
-   await api('public_send',{conversationId:active,question,requestId:request.id,mediaAssetIds});current(stamp);mediaDraft?.saved();submission.phase='reading';request=null;clearRecovery();await read(true);current(stamp);submission=null;
+   const acknowledgement=await api('public_send',{conversationId:active,question,requestId:request.id,mediaAssetIds});current(stamp);
+   if(acknowledgement.urgentCare===true||acknowledgement.urgentCare==='person'){safetyNotice={conversation:active,owner:identity,care:acknowledgement.urgentCare};setMode();}
+   mediaDraft?.saved();submission.phase='reading';request=null;clearRecovery();await read(true);current(stamp);submission=null;
   }catch(error){if(stamp===epoch){if(!sendStarted)mediaDraft?.freeze(false);sendError=error;if(submission){submission.answer='';submission.phase=submission.phase==='reading'?'read_failed':'failed';if(submission.phase==='failed'&&!input.value)input.value=question;}}}finally{if(stamp===epoch){busy=false;render();messages.scrollTop=messages.scrollHeight;if(sendError)showError(sendError);}}
  }
  function fresh(){if(busy)return;sessionStorage.removeItem(handoffKey);mediaDraft?.clear();mediaGallery?.clear();resetReads();clearRecovery();submission=null;active=null;rows=[];version=null;more=false;newPage=null;request=null;input.value='';sessionStorage.removeItem('pawpal_chat_active_'+identity);$('fabChatHistoryView').style.display='none';$('fabChatMainView').style.display='flex';status='bot_handling';render();}

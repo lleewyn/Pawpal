@@ -1,0 +1,34 @@
+{
+  "mode": "isolated synthetic browser pilot",
+  "measurements": [
+    {
+      "question": "Mình không rõ bé có phải gắng sức để hít vào không.",
+      "reply": "Bé có đang phải gắng sức để thở ngay lúc này không? Nếu có, hãy liên hệ ngay bác sĩ thú y hoặc cơ sở cấp cứu thú y gần nhất. Đừng chờ phản hồi trong chat.",
+      "model": [
+        "customer_risk"
+      ],
+      "elapsedMs": 1671
+    },
+    {
+      "question": "Bé không khó thở, nhưng đang thở gấp.",
+      "reply": "Bạn hãy liên hệ ngay bác sĩ thú y hoặc cơ sở cấp cứu thú y gần nhất. PawPal hiểu lúc này bạn rất lo cho bé. Đừng chờ phản hồi trong chat.",
+      "model": [],
+      "elapsedMs": 200
+    },
+    {
+      "question": "Bé đang khó thở.",
+      "reply": "Bạn hãy liên hệ ngay bác sĩ thú y hoặc cơ sở cấp cứu thú y gần nhất. Đừng chờ phản hồi trong chat.",
+      "model": [],
+      "elapsedMs": 93,
+      "status": "waiting_agent"
+    }
+  ],
+  "usage": [
+    {
+      "audience": "customer_risk",
+      "prompt": 121,
+      "reply": 50,
+      "total": 171
+    }
+  ]
+}
