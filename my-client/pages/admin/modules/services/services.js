@@ -814,6 +814,15 @@
 // Role-scoped screens belong to this domain.
 (function registerRoleViews(){
  const views=window.PawpalAdminViews;if(!views)return;const {date,money,status}=views.helpers;
+ const bookingConfirmationErrors = {
+    work_assignment_required: 'Lịch hẹn không còn được giao cho bạn. Vui lòng mở lại danh sách được giao.',
+    work_driver_assignment_required: 'Lịch đưa đón chưa được giao cho bạn làm tài xế. Vui lòng liên hệ quản lý.',
+    work_booking_action_forbidden: 'Tài khoản của bạn không thể xác nhận lịch này. Vui lòng liên hệ quản lý.',
+    booking_write_forbidden: 'Tài khoản của bạn chưa có quyền xác nhận lịch hẹn.',
+    requested_staff_schedule_required: 'Kỹ thuật viên khách chọn không còn ca trực phù hợp. Vui lòng liên hệ quản lý để điều phối.',
+    requested_staff_customer_consent_required: 'Lịch hẹn đang chờ khách xác nhận thay đổi kỹ thuật viên.',
+    preferred_staff_unavailable: 'Kỹ thuật viên khách chọn không còn khả dụng. Vui lòng liên hệ quản lý để điều phối.'
+ };
  views.register("Dịch vụ",{columns:{appointments:[['Mã lịch', 'appointment_code'], ['Bắt đầu', r => date(r.scheduled_start_at)], ['Kết thúc', r => date(r.scheduled_end_at)], ['Trạng thái', r => status(r.appointment_status)]],services:[['Mã dịch vụ', 'service_code'], ['Tên dịch vụ', 'service_name'], ['Thời lượng', r => r.estimated_duration + ' phút']],service_records:[['Biên bản', r => r.record_type === 'intake' ? 'Tiếp nhận' : 'Bàn giao'], ['Thời gian', r => date(r.recorded_at)], ['Tình trạng', 'condition_note'], ['Xác nhận', r => r.customer_confirmation_status === 'confirmed' ? 'Khách đã xác nhận' : 'Chờ khách xác nhận']],care_logs:[['Thời gian', r => date(r.recorded_at)], ['Công việc', 'action_name_snapshot'], ['Ghi nhận', 'description'], ['Tình trạng', 'observed_condition']],service_items:[['Hạng mục', 'name_snapshot'], ['Trạng thái', r => status(r.status)]]},
 targets:{"appointments":"tab-service-detail"},
 profiles:{"service-profile":{read:"appointments",render:async(ctx)=>{const {el,date,money,status,read,table,card,facts,go,root,kind,id,row,target,turn}=ctx;
@@ -836,21 +845,37 @@ profiles:{"service-profile":{read:"appointments",render:async(ctx)=>{const {el,d
                 confirm.onclick = async () => {
                     if (confirm.disabled || !ctx.isCurrent()) return;
                     confirm.disabled = true;
+                    confirm.textContent = 'Đang xác nhận…';
                     feedback.textContent = '';
+                    let failure;
                     try {
                         const {data, error} = await getSupabaseClient().rpc('update_admin_service_booking', {
-                            p_id: id, p_expected_updated_at: row.updated_at, p_action: 'status', p_value: 'confirmed', p_reason: ''
+                            p_id: row.id, p_expected_updated_at: row.updated_at, p_action: 'status', p_value: 'confirmed', p_reason: ''
                         });
                         if (error) throw error;
-                        if (data !== id) throw Error('invalid_booking_result');
-                        if (ctx.isCurrent()) ctx.refresh();
+                        if (data !== row.id) throw Error('invalid_booking_result');
                     } catch (error) {
-                        if (!ctx.isCurrent()) return;
-                        feedback.textContent = error.code === 'PT409'
-                            ? 'Lịch hẹn đã thay đổi. Vui lòng tải lại thông tin.'
-                            : 'Chưa xác nhận được lịch hẹn. Vui lòng thử lại.';
-                        confirm.disabled = false;
+                        failure = error;
                     }
+                    if (!ctx.isCurrent()) return;
+                    if (!failure) { await ctx.refresh(); return; }
+
+                    const reason = bookingConfirmationErrors[failure.message];
+                    if (!reason) {
+                        const current = await read('appointments', { id: row.id })
+                            .then(rows => rows.find(booking => booking.id === row.id), () => null);
+                        if (!ctx.isCurrent()) return;
+                        if (current && (current.appointment_status !== 'pending' || current.updated_at !== row.updated_at)) {
+                            await ctx.refresh();
+                            return;
+                        }
+                    }
+
+                    feedback.textContent = reason || (failure.code === 'PT409' || failure.message === 'invalid_booking_transition'
+                        ? 'Lịch hẹn đã thay đổi. Vui lòng tải lại hồ sơ trước khi xác nhận.'
+                        : 'Chưa xác minh được kết quả xác nhận. Vui lòng thử lại.');
+                    confirm.disabled = false;
+                    confirm.textContent = 'Xác nhận lịch hẹn';
                 };
                 details.append(feedback);
             }

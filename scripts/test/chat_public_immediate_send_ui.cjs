@@ -6,7 +6,7 @@ const {chromium}=require('D:/Aboutme/Pawpal-infra/browser-check/node_modules/pla
  try{
   const p=await browser.newPage();await p.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<body></body>'}));await p.goto('http://localhost:4000/');await p.setContent(fs.readFileSync('my-client/components/fab/fab.html','utf8'));
   await p.evaluate(()=>{
-   window.calls=[];window.saved=[];window.hold=true;window.failSend=false;window.failRead=false;window.release=null;window.session=null;
+   window.calls=[];window.saved=[];window.hold=true;window.failSend=false;window.dropAcknowledgement=false;window.failRead=false;window.release=null;window.session=null;
    window.setInterval=()=>1;
    window.getSupabaseClient=()=>({auth:{getSession:async()=>({data:{session}}),onAuthStateChange(fn){window.authChanged=fn;}}});
    window.fetch=async(_url,init)=>{
@@ -15,6 +15,7 @@ const {chromium}=require('D:/Aboutme/Pawpal-infra/browser-check/node_modules/pla
      if(hold)await new Promise(r=>release=r);
      if(failSend){failSend=false;throw Error('Mất mạng kiểm thử');}
      if(!saved.some(m=>m.id===b.requestId))saved.push({id:b.requestId,content:b.question,sender_type:'guest',created_at:new Date().toISOString()},{id:crypto.randomUUID(),content:'Câu trả lời kiểm thử',sender_type:'bot',created_at:new Date(Date.now()+1).toISOString()});
+     if(dropAcknowledgement){dropAcknowledgement=false;throw Error('Mất xác nhận sau khi lưu');}
     }
     if(b.action==='public_read'&&failRead){failRead=false;throw Error('Chưa tải được phản hồi kiểm thử');}
     return {ok:true,status:200,json:async()=>({ok:true,status:'bot_handling',messages:saved.slice().reverse(),hasMore:false,updatedAt:String(calls.length)})};
@@ -37,6 +38,11 @@ const {chromium}=require('D:/Aboutme/Pawpal-infra/browser-check/node_modules/pla
   await p.evaluate(()=>{failRead=true;});await p.fill('#fabChatInput','Đã gửi nhưng đọc lỗi');await p.click('#fabChatSend');await p.waitForFunction(()=>!document.querySelector('#fabChatSend').disabled);
   assert.match(await p.locator('.fab-send-state').innerText(),/Đã gửi/);assert.equal(await p.getByRole('button',{name:'Gửi lại',exact:true}).count(),0);
   await p.click('#fabChatClose');await p.click('#fabAiBtn');await p.waitForFunction(()=>!document.querySelector('.fab-send-state'));assert.equal(await p.locator('.fab-chat-bubble--user').count(),3);
+  await p.evaluate(()=>{dropAcknowledgement=true;});await p.fill('#fabChatInput','Đã lưu nhưng mất xác nhận');await p.click('#fabChatSend');
+  await p.getByRole('button',{name:'Gửi lại',exact:true}).waitFor();
+  await p.click('#fabChatClose');await p.click('#fabAiBtn');await p.waitForFunction(()=>!document.querySelector('.fab-send-state'));
+  assert.equal(await p.locator('.fab-chat-bubble--user').count(),4);
+  assert.equal(await p.evaluate(()=>calls.filter(x=>x.action==='public_send'&&x.question==='Đã lưu nhưng mất xác nhận').length),1);
   await p.evaluate(()=>{hold=true;release=null;});await p.fill('#fabChatInput','Không được lộ sang tài khoản khác');await p.click('#fabChatSend');await p.waitForFunction(()=>!!release);
   await p.evaluate(()=>{session={user:{id:'other-user'}};authChanged('SIGNED_IN',session);release();});await p.waitForFunction(()=>!document.querySelector('.fab-send-state'));
   assert.equal(await p.locator('#fabChatMessages').innerText().then(t=>t.includes('Không được lộ')),false);

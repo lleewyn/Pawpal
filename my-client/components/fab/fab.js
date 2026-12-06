@@ -76,7 +76,7 @@ function initFab(){
    const valid=value&&value.owner===identity&&(identity!=='guest'||value.guestIssued===issued)&&typeof value.conversation==='string'&&/^[0-9a-f-]{36}$/i.test(value.conversation)&&Number.isFinite(value.at)&&Date.now()-value.at>=0&&Date.now()-value.at<1800000&&typeof value.needsOpen==='boolean'&&(value.question===null||typeof value.question==='string'&&value.question.length>0&&value.question.length<=2000&&/^[0-9a-f-]{36}$/i.test(value.requestId||''));
    if(!valid||active&&active!==value.conversation){clearRecovery();return;}
    recovery=value;if(!value.needsOpen){active=value.conversation;remember();}
-   if(value.question){request={id:value.requestId,key:JSON.stringify([value.conversation,value.question])};submission={id:value.requestId,question:value.question,at:value.at,phase:'failed'};if(value.mediaAssetIds?.length)void initChatMedia().then(()=>{mediaDraft.restore(value.mediaAssetIds);mediaDraft.freeze(true);});}
+   if(value.question){request={id:value.requestId,key:JSON.stringify([value.conversation,value.question])};submission={id:value.requestId,question:value.question,at:value.at,phase:'failed'};if(value.mediaAssetIds?.length)void initChatMedia().then(()=>{if(recovery?.requestId===value.requestId){mediaDraft.restore(value.mediaAssetIds);mediaDraft.freeze(true);}});}
   }catch{recovery=null;sessionStorage.removeItem(recoveryKey);}
  }
  const stale=()=>Object.assign(Error('Phiên trò chuyện đã thay đổi.'),{stale:true});
@@ -235,6 +235,9 @@ function initFab(){
   if(!active)return;const target=active;const data=await api('public_read',{conversationId:target,...(!force&&version?{since:version}:{})});if(active!==target)return;
   status=data.status;version=data.updatedAt;const recoveredRead=submission&&!busy&&submission.phase==='read_failed';if(recoveredRead)submission=null;if(data.notModified){if(recoveredRead)render();else setMode();return;}
   const incoming=data.messages.slice().reverse(),pageMore=typeof data.hasMore==='boolean'?data.hasMore:incoming.length===30;
+  if(!busy&&submission?.phase==='failed'&&incoming.some(row=>row.id===submission.id)){
+   submission=null;request=null;clearRecovery();mediaDraft?.saved();
+  }
   const map=new Map(rows.map(r=>[r.id,r]));
   if(rows.length&&!incoming.some(r=>map.has(r.id))){
    if(pageMore&&!force){const height=messages.scrollHeight,scroll=messages.scrollTop;newPage={rows:incoming,more:pageMore};render();messages.scrollTop=scroll+messages.scrollHeight-height;return;}

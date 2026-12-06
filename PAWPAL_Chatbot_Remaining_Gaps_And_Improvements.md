@@ -59,6 +59,22 @@
   kiểm thử này chạy cục bộ và không chạy lệnh triển khai hay migration.
   Tắt cờ cảm xúc sẽ quay về giọng điệu theo quy tắc.
 
+## Rà soát lại ảnh giao diện
+
+- Cảnh báo cấp cứu có nhãn **Cần xử lý ngay** và màu riêng. Tình huống
+  giả định và tư vấn sức khỏe dùng nhãn **Lưu ý sức khỏe**. Nút hỗ trợ
+  bổ sung được bỏ khỏi các cảnh báo và câu trả lời đã có liên kết đăng nhập.
+- Tin chưa được xác nhận chỉ xuất hiện trong hội thoại. Khách có thể
+  gửi lại với cùng mã hoặc mở nội dung để chỉnh sửa. Khi tải lại hội thoại
+  và thấy máy chủ đã lưu tin, giao diện bỏ nút gửi lại cho tin đó.
+- Trạng thái chờ nhân viên và hướng dẫn gửi thêm tin được trình bày
+  riêng. Liên kết tạo yêu cầu hỗ trợ vẫn hiện khi phần giải thích thu gọn.
+  Khung chat trên điện thoại đủ chỗ cho hai lượt minh chứng và giữ nút gửi
+  trong màn hình ở kích thước 320 × 568.
+- Đã chụp lại và mở xem cả chín ảnh.
+  [Ảnh sau khi sửa](artifacts/chatbot-ui-reviewed/) ·
+  [Ảnh trước khi sửa](artifacts/chatbot-improvements/).
+
 ------------------------------------------------------------------------
 
 ## 0. Kết luận điều hành
