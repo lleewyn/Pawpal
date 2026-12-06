@@ -3,9 +3,12 @@
  */
 
 (function() {
+    const inUserPortal = () => document.body?.classList.contains('user-portal-body');
+
     function getCurrentUser() {
         try {
             const user = JSON.parse(localStorage.getItem('pawpal_current_user')) || null;
+            if (inUserPortal() && (!user?.id || String(user.id) !== window.pawpalVerifiedPortalOwner)) return null;
             if (user && (user.system_role === 'ADMIN' || user.system_role === 'STAFF' || user.system_role === 'MANAGER' || user.role === 'admin' || user.role === 'staff')) {
                 return null;
             }
@@ -136,7 +139,7 @@
     let cartBadgeRevision=0;
     window.updateCartBadge = async function() {
         const revision = ++cartBadgeRevision;
-        const currentUser = (typeof window.getCurrentUser === 'function')
+        const currentUser = inUserPortal() ? getCurrentUser() : (typeof window.getCurrentUser === 'function')
             ? window.getCurrentUser()
             : (function() { try { return JSON.parse(localStorage.getItem('pawpal_current_user')) || null; } catch { return null; }})();
 
@@ -268,18 +271,31 @@
         try{const client=window.getSupabaseClient?.() || window.SupabaseClient;if(!client)return user;const result=await client.rpc('customer_profile_snapshot');if(result.error || result.data?.id!==user.id)return user;const updatedUser={...user,name:result.data.name,phone:result.data.phone,email:result.data.email};const current=getCurrentUser();if(current?.id!==user.id)return current;localStorage.setItem('pawpal_current_user',JSON.stringify(updatedUser));return updatedUser;}catch{return user;}
     }
 
+    function updatePortalName() {
+        if (!inUserPortal()) return;
+        const user = getCurrentUser();
+        if (!user) return;
+        const name = String(user.name || user.full_name || '').trim() || user.phone || 'Khách hàng';
+        document.querySelectorAll('.auth-actions .user-name, .auth-actions .user-info-name').forEach(element => {
+            if (element.textContent !== name) element.textContent = name;
+        });
+    }
+
     let authRenderVersion=0;
     async function updateHeaderAuth() {
         const version=++authRenderVersion;
+        const portal = inUserPortal();
+        const portalUser = portal ? getCurrentUser() : null;
+        if (portal && !portalUser) return;
         let verified=null;
-        try{
+        if (!portal) try{
             const client=window.getSupabaseClient?.() || window.SupabaseClient;
             if(client){const {verifyCustomerSession}=await import('/scripts/shared/customer-session.mjs');verified=await verifyCustomerSession(client);}
         }catch{/* Connection errors do not erase a recoverable session or cached profile. */}
         if(version!==authRenderVersion)return;
         const isGuestLookupPage = window.location.pathname.includes('return-guest');
         let cached=getCurrentUser();
-        if(verified&&(!cached||cached.auth_user_id!==verified.id)){
+        if(!portal&&verified&&(!cached||cached.auth_user_id!==verified.id)){
             try{
                 const client=window.getSupabaseClient?.() || window.SupabaseClient;
                 const profile=await client.rpc('customer_profile_snapshot');
@@ -291,7 +307,7 @@
                 }
             }catch{}
         }
-        const user = isGuestLookupPage ? null : cached?.is_temporary?cached:verified&&cached?.auth_user_id===verified.id?cached:null;
+        const user = portal ? portalUser : isGuestLookupPage ? null : cached?.is_temporary?cached:verified&&cached?.auth_user_id===verified.id?cached:null;
         const authActions = document.querySelector('.auth-actions');
         const lookupBtn = document.querySelector('.lookup-btn');
         const lookupDivider = document.querySelector('.lookup-divider');
@@ -328,7 +344,7 @@
             const userInitial = userName.charAt(0).toUpperCase();
 
             // Cập nhật tên nền từ Supabase nếu cần
-            resolveUserDisplayName(user).then((resolved) => {
+            if (!portal) resolveUserDisplayName(user).then((resolved) => {
                 if (resolved && resolved.name && resolved.name !== userName) {
                     const nameEl = document.querySelector('.user-name');
                     if (nameEl) nameEl.textContent = resolved.name;
@@ -371,19 +387,19 @@
                     </a>
                     <div class="user-menu-wrapper">
                         <button class="user-menu-toggle" id="userMenuToggle">
-                            <div class="user-avatar">${userInitial}</div>
-                            <span class="user-name">${userName}</span>
+                            <div class="user-avatar">${escapeHtml(userInitial)}</div>
+                            <span class="user-name">${escapeHtml(userName)}</span>
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <polyline points="6 9 12 15 18 9"></polyline>
                             </svg>
                         </button>
                         <div class="user-dropdown" id="userDropdown">
                             <div class="dropdown-header">
-                                <div class="user-avatar-large">${userInitial}</div>
+                                <div class="user-avatar-large">${escapeHtml(userInitial)}</div>
                                 <div class="user-info">
-                                    <div class="user-info-name">${userName}</div>
-                                    <div class="user-info-phone">${user.phone || ''}</div>
-                                    <div class="user-info-points">${user.points || 0} Paw Points</div>
+                                    <div class="user-info-name">${escapeHtml(userName)}</div>
+                                    <div class="user-info-phone">${escapeHtml(user.phone || '')}</div>
+                                    <div class="user-info-points">${escapeHtml(user.points || 0)} Paw Points</div>
                                 </div>
                             </div>
                             <div class="dropdown-divider"></div>
@@ -1114,12 +1130,15 @@
     
     // Lắng nghe thay đổi trạng thái đăng nhập, giỏ hàng và cấu hình cập nhật
     document.addEventListener('auth_state_changed', updateHeaderAuth);
+    document.addEventListener('pawpal:portal-verified', updateHeaderAuth);
+    document.addEventListener('pawpal:profile-updated', updatePortalName);
     document.addEventListener('customer_session_verified', updateHeaderAuth);
     document.addEventListener('cart_updated', () => {
         if (typeof window.updateCartBadge === 'function') window.updateCartBadge();
     });
     window.addEventListener('pawpal_settings_updated', renderDynamicTopBarNotice);
     window.addEventListener('storage', (e) => {
+        if (e.key === 'pawpal_current_user') updatePortalName();
         if (e.key === 'pawpal_notifications' || e.key === 'pawpal_current_user' || e.key === null) {
             window.updateNotificationBadge();
         }

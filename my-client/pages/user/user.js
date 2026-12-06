@@ -94,9 +94,11 @@
         if (!portalOwner || !window.PawpalCustomerAuth?.request) return requireLogin();
         try {
             const result = await window.PawpalCustomerAuth.request('me', {}, true);
+            if (pageLeaving || currentOwner() !== portalOwner) return false;
             const verifiedUser = result?.user || {};
             const verifiedStatus = verifiedUser.account_status || verifiedUser.status || verifiedUser.customer_status;
             if (verifiedStatus === 'da_khoa' || verifiedStatus === 'locked') {
+                redirecting = true;
                 localStorage.removeItem('pawpal_current_user');
                 sessionStorage.removeItem('pawpal_current_user');
                 alert('Tài khoản của bạn đã bị khóa. Vui lòng liên hệ bộ phận hỗ trợ khách hàng.');
@@ -104,25 +106,24 @@
                 return false;
             }
             if (!checkAuth()) return false;
-            if (currentOwner() !== portalOwner) {
-                window.location.reload();
-                return false;
-            }
             if (String(verifiedUser.id) !== portalOwner) return requireLogin();
             // The authenticated /me response refreshes the profile, not the Supabase session.
             const profile = JSON.stringify(window.PawpalCustomerAuth.cleanUser(verifiedUser));
             localStorage.setItem('pawpal_current_user', profile);
             sessionStorage.setItem('pawpal_current_user', profile);
-            return true;
+            return verifiedUser;
         } catch (err) {
-            if(pageLeaving)return false;
+            if (pageLeaving || currentOwner() !== portalOwner) return false;
             console.warn('[UserPortal] Không thể xác nhận phiên khách hàng:', err.message);
             localStorage.removeItem('pawpal_current_user');
             sessionStorage.removeItem('pawpal_current_user');
             return requireLogin();
         }
     }
-    const verified = verifyPortalOwner();
+    performance.mark('pawpal:portal:auth-start');
+    const verified = verifyPortalOwner().finally(() => {
+        performance.measure('pawpal:portal:auth', 'pawpal:portal:auth-start');
+    });
 
     const { createLatestRenderer } = await import('/scripts/shared/latest-render.mjs');
     const moduleRenderer = createLatestRenderer();
@@ -275,9 +276,6 @@
         if (!hashStr) return 'profile';
         const clean = hashStr.replace(/^#\/?/, '').split('?')[0].split('/')[0].toLowerCase();
         if (clean === 'notifications') {
-            if (typeof window.openAllNotificationsModal === 'function') {
-                setTimeout(() => window.openAllNotificationsModal(), 50);
-            }
             const prev = sessionStorage.getItem('pawpal_user_active_tab') || 'profile';
             return prev !== 'notifications' ? prev : 'profile';
         }
@@ -484,6 +482,7 @@
         if (!contentContainer) return;
         const nextRouteKey = routeCacheKey(routeKey);
         if (displayedRouteKey === nextRouteKey) return;
+        const startedAt = performance.now();
         const ticket = moduleRenderer.begin();
         cancelPendingStyle?.();
         preloadRouteAssets(routeKey);
@@ -543,8 +542,9 @@
                         loadModuleHtml(config.modulePath),
                         config.moduleCss ? loadModuleCss(config.moduleCss) : null
                     ]);
-                    if (!moduleRenderer.isCurrent(ticket)) return;
+                    if (!moduleRenderer.isCurrent(ticket) || currentOwner() !== portalOwner) return;
                     await moduleRenderer.commit(ticket, async () => {
+                        if (currentOwner() !== portalOwner) return;
                         contentContainer.innerHTML = `<div class="user-module-view">${html}</div>`;
                         if (preview) contentContainer.appendChild(preview);
                         if (routeKey === 'pets') {
@@ -557,10 +557,11 @@
                             }
                         }
                         if (config.moduleScript) await loadModuleScript(config.moduleScript, ticket, showModuleError);
-                        if (moduleRenderer.isCurrent(ticket)) {
+                        if (moduleRenderer.isCurrent(ticket) && currentOwner() === portalOwner) {
                             contentContainer.setAttribute('aria-busy', 'false');
                             preview?.remove();
                             contentContainer.querySelector('.user-module-view')?.classList.add('user-route-ready');
+                            performance.measure(`pawpal:portal:${routeKey}:module-mounted`, { start: startedAt });
                             if (window.lucide) window.lucide.createIcons();
                         }
                     });
@@ -584,6 +585,7 @@
 
     let drawerRequest = 0;
     async function openDetailDrawer(type, id) {
+        if (window.pawpalVerifiedPortalOwner !== portalOwner || currentOwner() !== portalOwner) return;
         if (!detailDrawer || !detailDrawerBody) return;
         const ticket = ++drawerRequest;
         document.body.classList.add('user-drawer-open');
@@ -835,10 +837,14 @@
         setTimeout(() => clearInterval(checkSidebarInterval), 5000);
     }
 
-    preloadRouteAssets(resolveRoute(window.location.hash || sessionStorage.getItem('pawpal_user_active_tab') || 'profile'));
-    if (!await verified || currentOwner() !== portalOwner) return;
+    let leavingOwner = false;
     const clearPreviousOwner = () => {
-        if (currentOwner() === portalOwner) return;
+        if (currentOwner() === portalOwner || redirecting || leavingOwner) return;
+        leavingOwner = true;
+        document.body?.setAttribute('data-portal-auth-pending', '');
+        document.getElementById('user-sidebar')?.setAttribute('inert', '');
+        window.pawpalVerifiedPortalOwner = null;
+        window.pawpalVerifiedPortalAuthId = null;
         moduleRenderer.begin();
         routePreviewCache.clear();
         closeDetailDrawer();
@@ -851,6 +857,17 @@
     window.addEventListener('storage', clearPreviousOwner);
     window.addEventListener('pageshow', clearPreviousOwner);
     document.addEventListener('auth_state_changed', clearPreviousOwner);
+    preloadRouteAssets(resolveRoute(window.location.hash || sessionStorage.getItem('pawpal_user_active_tab') || 'profile'));
+    const verifiedUser = await verified;
+    if (!verifiedUser || currentOwner() !== portalOwner || leavingOwner) {
+        clearPreviousOwner();
+        return;
+    }
+    window.pawpalVerifiedPortalOwner = portalOwner;
+    window.pawpalVerifiedPortalAuthId = verifiedUser.auth_user_id;
+    document.getElementById('user-sidebar')?.removeAttribute('inert');
+    document.dispatchEvent(new Event('pawpal:portal-verified'));
+    document.body.removeAttribute('data-portal-auth-pending');
     window.addEventListener('pawpal:reviewSubmitted', async event => {
         if (!event.detail?.orderId || currentOwner() !== portalOwner) return;
         const { invalidateCustomerCache } = await import('/scripts/shared/customer-cache.mjs');

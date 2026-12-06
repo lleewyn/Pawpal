@@ -18,6 +18,13 @@ body.user-portal-body {
     flex-direction: column;
 }
 
+.user-portal-body[data-portal-auth-pending] .main-header :is(
+    .auth-actions, .lookup-btn, .lookup-divider, .mobile-guest-only, .mobile-user-only, .mobile-temp-only
+),
+.user-portal-body[data-portal-auth-pending] :is(#fabStack, #fabChatPanel) {
+    visibility: hidden;
+}
+
 .user-portal-wrapper {
     flex: 1 0 auto;
     padding-top: 24px;

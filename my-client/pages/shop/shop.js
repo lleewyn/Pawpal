@@ -1,4 +1,6 @@
+import { createCatalogWishlist } from '../../scripts/shared/catalog-wishlist.mjs';
 
+const shopWishlist = createCatalogWishlist('product');
 
 const brandCatalog = [
     { id: 1, name: 'Royal Canin', logo: '/assets/images/shop/brand/royal-canin.png', slug: 'royal-canin' },
@@ -31,7 +33,6 @@ let state = {
         search: ''
     },
     sort: 'default',
-    wishlist: [],
     isLoading: true
 };
 
@@ -378,6 +379,8 @@ function renderShopSkeletons(count = 8) {
 }
 
 async function initShop() {
+    performance.mark('pawpal:shop:catalog-start');
+    shopWishlist.start();
     initMobileFilter();
     console.log('=== SHOP PAGE LOADING ===');
     renderShopSkeletons(8);
@@ -395,14 +398,6 @@ async function initShop() {
         }
         console.log(` Loaded ${state.products.length} products`);
         state.isLoading = false;
-        state.wishlist = [];
-        const u = getCurrentShopUser();
-        if (u && u.id && window.API && window.API.getUserWishlist) {
-            try {
-                const wl = await window.API.getUserWishlist(u.id);
-                if (wl && wl.productIds) state.wishlist = wl.productIds;
-            } catch(e) { console.warn('Failed to load wishlist', e); }
-        }
 
         initSuggestionsSidebar();
         initCategoryGrid();
@@ -447,6 +442,7 @@ async function initShop() {
         initMobileFilter();
         applyFilters();
         renderProducts();
+        performance.measure('pawpal:shop:catalog-ready', 'pawpal:shop:catalog-start');
         
         console.log('=== SHOP PAGE READY ===');
     } catch (error) {
@@ -857,17 +853,12 @@ function renderProducts() {
             grid.style.opacity = '1';
         });
         
+        shopWishlist.updateButtons();
         grid.querySelectorAll('.product-wishlist-btn').forEach(btn => {
             btn.addEventListener('click', async (e) => {
                 e.stopPropagation();
                 e.preventDefault();
-                const user = JSON.parse(localStorage.getItem('pawpal_current_user') || 'null');
-                if (!user) {
-                    showToast('Vui lòng đăng nhập để sử dụng tính năng yêu thích', 'warning');
-                    return; // KHÔNG đổi màu icon
-                }
-                if(btn.disabled)return;btn.disabled=true;
-                try{await toggleWishlist(btn.dataset.productId);}finally{btn.disabled=false;}
+                await toggleWishlist(btn.dataset.productId);
             });
         });
         
@@ -903,7 +894,6 @@ function renderProducts() {
 function createProductCardHTML(product) {
     const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     product = {...product,name:escape(product.name),brand:escape(product.brand),image:escape(product.image)};
-    const isInWishlist = state.wishlist.includes(product.id);
     
     const rating = Number(product.rating) || 0;
     const reviewCount = product.reviewCount || 0;
@@ -958,7 +948,7 @@ function createProductCardHTML(product) {
                     ${stockHTML}
                 </div>
             </a>
-            <button class="product-wishlist-btn ${isInWishlist ? 'active' : ''}" data-product-id="${product.id}" aria-label="Thêm vào yêu thích">
+            <button type="button" class="product-wishlist-btn" data-product-id="${product.id}" aria-label="Yêu thích sản phẩm" aria-pressed="false">
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
                 </svg>
@@ -1151,26 +1141,12 @@ function getCurrentShopUser() {
 }
 
 async function toggleWishlist(productId) {
-    const user = getCurrentShopUser();
-    if (!user || !user.id) {
-        showToast('Vui lòng đăng nhập để sử dụng tính năng yêu thích', 'warning');
-        return;
-    }
-
     try {
-    if (window.API && window.API.toggleWishlist) {
-        const res = await window.API.toggleWishlist(user.id, productId);
-        if (res && res.success) {
-            if (res.action === 'added') {
-                if (!state.wishlist.includes(productId)) state.wishlist.push(productId);
-                showToast('Đã thêm vào danh sách yêu thích', 'success');
-            } else {
-                state.wishlist = state.wishlist.filter(id => id !== productId);
-                showToast('Đã xóa khỏi danh sách yêu thích', 'info');
-            }
-            renderProducts();
-        }
-    }
+        const result = await shopWishlist.toggle(productId);
+        if (!result) return;
+        if (result.signIn) showToast('Vui lòng đăng nhập để sử dụng tính năng yêu thích', 'warning');
+        else if (result.saved) showToast('Đã thêm vào danh sách yêu thích', 'success');
+        else showToast('Đã xóa khỏi danh sách yêu thích', 'info');
     } catch { showToast('Chưa lưu được yêu thích. Vui lòng thử lại.','error'); }
 }
 

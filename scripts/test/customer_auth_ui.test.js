@@ -88,8 +88,17 @@ test('failed password change keeps form values and does not report success or ch
     assert.equal(context.localStorage.getItem('pawpal_current_user'), original);
 });
 test('missing/forged auth session cannot access the portal using only cached user data', async () => {
-    const context = { console: {warn() {}}, localStorage: storage({ pawpal_current_user: '{"id":"forged","role":"customer"}' }), sessionStorage: storage(), alert() {}, window: { addEventListener() {}, location: { href: '/user' }, PawpalCustomerAuth: { request: async () => { throw new Error('No valid session'); } } } };
+    const context = {
+        console: {warn() {}}, localStorage: storage({ pawpal_current_user: '{"id":"forged","role":"customer"}' }),
+        sessionStorage: storage(), performance, alert() {},
+        navigator: {connection:{saveData:true}},
+        document: {addEventListener() {}, getElementById: () => null},
+        window: {addEventListener() {}, location:{href:'/user'}, PawpalCustomerAuth:{request: async () => { throw new Error('No valid session'); }}}
+    };
     vm.createContext(context);
-    await vm.runInContext(fs.readFileSync('my-client/pages/user/user.js', 'utf8'), context);
+    const source = fs.readFileSync('my-client/pages/user/user.js', 'utf8')
+        .replace("const { createLatestRenderer } = await import('/scripts/shared/latest-render.mjs');",
+            'const createLatestRenderer = () => ({ begin() {} });');
+    await vm.runInContext(source, context);
     assert.equal(context.window.location.href, '/login'); assert.equal(context.localStorage.getItem('pawpal_current_user'), null);
 });

@@ -38,6 +38,7 @@ function setCurrentUser(user) {
             users[idx] = { ...users[idx], ...user };
             localStorage.setItem(PAWPAL_USERS_KEY, JSON.stringify(users));
         }
+        document.dispatchEvent(new Event('pawpal:profile-updated'));
     } catch (e) {}
 }
 

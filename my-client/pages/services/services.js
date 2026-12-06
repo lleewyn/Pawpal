@@ -1,4 +1,6 @@
+import { createCatalogWishlist } from '../../scripts/shared/catalog-wishlist.mjs';
 
+const serviceWishlist = createCatalogWishlist('service');
 let allServices = [];
 let filteredServices = [];
 let currentPage = 1;
@@ -27,37 +29,18 @@ function servicesFilterState(restore = false) {
     } catch (error) { console.warn('Không thể lưu bộ lọc dịch vụ:', error); }
 }
 
-function getCurrentWishlistUser() {
-    try { return JSON.parse(localStorage.getItem('pawpal_current_user')) || null; } catch { return null; }
-}
-
-async function toggleServiceWishlist(btn, serviceId) {
-    const user = getCurrentWishlistUser();
-    if (!user || !user.id) {
-        showServiceWishlistToast('Vui lòng đăng nhập để thêm vào danh sách yêu thích');
-        return;
-    }
-
-    if (btn.disabled) return;
-    btn.disabled = true;
+async function toggleServiceWishlist(serviceId) {
     try {
         if (!serviceId || serviceId === 'undefined') throw new Error('Không tìm thấy mã dịch vụ.');
-        const { API } = await import('/scripts/api/api.js');
-        const res = await API.toggleWishlist(user.id, serviceId, true);
-        if (!res?.success) throw new Error(res?.error || 'Không thể cập nhật yêu thích. Vui lòng thử lại.');
-        const added = res.action === 'added';
-        currentWishlistServiceIds = currentWishlistServiceIds.filter(id => String(id) !== String(serviceId));
-        if (added) currentWishlistServiceIds.push(String(serviceId));
-        btn.classList.toggle('active', added);
-        btn.setAttribute('aria-pressed', String(added));
-        showServiceWishlistToast(added ? 'Đã thêm vào yêu thích' : 'Đã bỏ khỏi yêu thích');
+        const result = await serviceWishlist.toggle(serviceId);
+        if (!result) return;
+        if (result.signIn) showServiceWishlistToast('Vui lòng đăng nhập để thêm vào danh sách yêu thích');
+        else showServiceWishlistToast(result.saved ? 'Đã thêm vào yêu thích' : 'Đã bỏ khỏi yêu thích');
     } catch (error) {
         const needsServiceMigration = /product_id.*not-null|not-null.*product_id/i.test(error.message || '');
         showServiceWishlistToast(needsServiceMigration
             ? 'Cơ sở dữ liệu chưa hỗ trợ yêu thích dịch vụ. Cần cập nhật bảng yêu thích.'
             : error.message);
-    } finally {
-        btn.disabled = false;
     }
 }
 
@@ -208,8 +191,6 @@ function updateServicesFilterCount() {
     toggle.classList.toggle('is-active', activeCount > 0);
 }
 
-let currentWishlistServiceIds = [];
-
 function renderServicesSkeletons(count = 6) {
     const grid = document.getElementById('servicesGrid');
     if (!grid) return;
@@ -235,6 +216,8 @@ function escapeServiceHTML(value) {
 }
 
 async function initServicesPage() {
+    performance.mark('pawpal:services:catalog-start');
+    serviceWishlist.start();
     console.log('=== SERVICES PAGE LOADING ===');
     renderServicesSkeletons(6);
     initResponsiveServicesSidebar();
@@ -242,16 +225,6 @@ async function initServicesPage() {
     initServicesAccordions();
 
     try {
-        const u = getCurrentWishlistUser();
-        currentWishlistServiceIds = [];
-        if (u && u.id) {
-            try {
-                const { API } = await import('/scripts/api/api.js');
-                const wl = await API.getUserWishlist(u.id);
-                if (wl && wl.serviceIds) currentWishlistServiceIds = wl.serviceIds.map(String);
-            } catch(e) { console.warn('Failed to load wishlist services', e); }
-        }
-
         if (window.DataLoader && typeof window.DataLoader.loadServices === 'function') {
             allServices = await window.DataLoader.loadServices();
         }
@@ -288,6 +261,7 @@ async function initServicesPage() {
             filteredServices = [];
             renderServices();
         }
+        performance.measure('pawpal:services:catalog-ready', 'pawpal:services:catalog-start');
     } catch (error) {
         console.error('Error loading services:', error);
         showErrorMessage();
@@ -422,7 +396,6 @@ function renderServices() {
     const startIndex = (currentPage - 1) * itemsPerPage;
     const endIndex = startIndex + itemsPerPage;
     const paginatedServices = filteredServices.slice(startIndex, endIndex);
-    const likedServiceIds = currentWishlistServiceIds;
 
     grid.style.opacity = '0.35';
     grid.style.transition = 'opacity 140ms ease';
@@ -440,7 +413,7 @@ function renderServices() {
 
         return `
             <div class="service-card" data-id="${service.serviceId}">
-                <button class="service-wishlist-btn ${likedServiceIds.includes(String(service.dbId)) ? 'active' : ''}" data-service-id="${service.dbId}" aria-label="Lưu dịch vụ yêu thích">
+                <button type="button" class="service-wishlist-btn" data-service-id="${service.dbId}" aria-label="Yêu thích dịch vụ" aria-pressed="false">
                     <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
                     </svg>
@@ -499,11 +472,12 @@ function renderServices() {
         );
     }
 
+    serviceWishlist.updateButtons();
     grid.querySelectorAll('.service-wishlist-btn').forEach((button) => {
         button.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
-            toggleServiceWishlist(button, button.dataset.serviceId || '');
+            toggleServiceWishlist(button.dataset.serviceId || '');
         });
     });
 

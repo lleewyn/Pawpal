@@ -110,7 +110,7 @@
         };
     }
 
-    function enableCustomerSignals(client) {
+    function enableCustomerSignals(client, isUserPortal) {
         const originalChannel=client.channel.bind(client),originalRemove=client.removeChannel.bind(client),originalRemoveAll=client.removeAllChannels.bind(client),callbacks=new Map();
         const tables=new Set(['notification','pet_profile','care_log','care_log_media','appointment','pet_weight_history','customer','customer_profile','customer_address','customer_phone','customer_membership','sales_order','wishlist','wishlist_product','wishlist_service','paw_point_transaction','customer_voucher','support_ticket_message']);
         let signal,owner=null,generation=0,timer;
@@ -122,7 +122,19 @@
             const result=await client.rpc('get_workspace_signal_context');if(turn!==generation||result.error||result.data?.enabled!==true||result.data.auth_user_id!==next)return;
             let subscribed=false;signal=originalChannel('customer-workspace-'+next).on('postgres_changes',{event:'*',schema:'public',table:'workspace_signal',filter:'auth_user_id=eq.'+next},payload=>{if(turn===generation&&payload.new?.auth_user_id===next)notify();}).subscribe(status=>{if(status==='SUBSCRIBED'){if(subscribed&&turn===generation)notify();subscribed=true;}});
         };
-        client.auth.onAuthStateChange((_event,session)=>{setTimeout(()=>adopt(session).catch(()=>{}),0);});
+        const schedule = session => {
+            setTimeout(() => {
+                const ready = !isUserPortal || (window.pawpalVerifiedPortalOwner
+                    && session?.user?.id === window.pawpalVerifiedPortalAuthId);
+                adopt(ready ? session : null).catch(() => {});
+            }, 0);
+        };
+        let latestSession;
+        client.auth.onAuthStateChange((_event,session)=>{
+            latestSession = session;
+            schedule(session);
+        });
+        if (isUserPortal) document.addEventListener('pawpal:portal-verified', () => schedule(latestSession));
     }
     function initClient() {
         if (window['SupabaseClient'] && window['SupabaseClientStatus']?.initialized) {
@@ -154,7 +166,8 @@
                     ...(isAdminPortal ? { storageKey: 'pawpal_admin_supabase_auth' } : {}),
                 },
             });
-            if(!isAdminPortal)enableCustomerSignals(window['SupabaseClient']);
+            const isUserPortal = /^\/(?:pages\/)?user(?:\/|$)/i.test(window.location.pathname);
+            if(!isAdminPortal)enableCustomerSignals(window['SupabaseClient'], isUserPortal);
             setStatus(true, true, null);
             console.log('[SupabaseClient] Khởi tạo thành công ✓');
             return window['SupabaseClient'];

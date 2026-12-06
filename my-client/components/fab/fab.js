@@ -1,5 +1,6 @@
 function initFab(){
  if(window.__pawpalFabInitialized)return;
+ if(document.body?.hasAttribute('data-portal-auth-pending')&&!window.pawpalVerifiedPortalOwner)return;
  const $=id=>document.getElementById(id),panel=$('fabChatPanel'),messages=$('fabChatMessages'),input=$('fabChatInput'),send=$('fabChatSend');
  if(!panel||!messages||!input||!send)return;window.__pawpalFabInitialized=true;
  for(const el of [panel,messages,$('fabHistoryList'),$('fabImageLightbox')])el?.setAttribute('data-lenis-prevent','');
@@ -378,3 +379,4 @@ function initFab(){
  window.addEventListener('beforeunload',()=>{clearInterval(timer);for(const controller of pending)controller.abort();},{once:true});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initFab);else initFab();
+document.addEventListener('pawpal:portal-verified',initFab,{once:true});
