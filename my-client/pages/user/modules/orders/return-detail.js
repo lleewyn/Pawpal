@@ -17,23 +17,37 @@ async function loadReturnRequestFromSupabase(orderId, returnId) {
             if (!lookup.data) return null;
             resolvedOrderId = lookup.data.id;
         }
-        let query = db.from('return_request')
+        const { data: requests, error: listError } = await db.from('return_request')
+            .select('id,created_at,request_status')
+            .eq('sales_order_id', resolvedOrderId)
+            .order('created_at', { ascending: true })
+            .order('id');
+        if (listError) throw listError;
+        const selectedId = returnId || requests?.[0]?.id;
+        if (!selectedId) return null;
+
+        const { data, error } = await db.from('return_request')
             .select('*, '+(window.PAWPAL_SALES_REPLACEMENTS_ENABLED===true?'replacement:sales_replacement(order_id,kind,order:order_id(id,order_code,order_status,tracking_code,shipping_status)),':'')+' return_request_detail(*, sales_order_detail(product_name_snapshot,sku_snapshot,unit_price))')
-            .eq('sales_order_id', resolvedOrderId);
-        if (returnId) query = query.eq('id', returnId);
-        const { data, error } = await query.order('created_at', { ascending: false }).limit(1).maybeSingle();
+            .eq('sales_order_id', resolvedOrderId)
+            .eq('id', selectedId)
+            .maybeSingle();
 
         if (error) {
             console.warn('[ReturnDetail] Supabase lookup error:', error.message || error);
             throw error;
         }
 
-        return data || null;
+        return data ? { row: data, requests: requests || [] } : null;
     } catch (err) {
         console.warn('[ReturnDetail] Supabase fetch exception:', err);
         throw err;
     }
 }
+
+const returnStatus = status => ({
+    pending: 'reviewing', received: 'received', approved: 'approved', rejected: 'rejected',
+    cancelled: 'cancelled', completed: 'completed',
+})[status] || String(status || 'placed').toLowerCase();
 
 function normalizeReturnRequestRow(row) {
     if (!row) return null;
@@ -68,7 +82,7 @@ function normalizeReturnRequestRow(row) {
         orderId: row.sales_order_id || '',
         rmaId: row.id || '',
         createdAt: row.created_at || new Date().toISOString(),
-        status: ({pending:'reviewing',received:'received',approved:'approved',rejected:'rejected',cancelled:'cancelled',completed:'completed'})[row.request_status] || String(row.request_status || 'placed').toLowerCase(),
+        status: returnStatus(row.request_status),
         reason: row.reason || 'change_mind',
         type: ['hoan_tien', 'refund'].includes(String(row.return_type).toLowerCase()) ? 'refund' : 'exchange',
         description: row.description || '',
@@ -88,35 +102,38 @@ async function initReturnDetail() {
     if(version!==returnLoadVersion||!root.isConnected||owner!==returnOwner())return;
 
     const urlParams = new URLSearchParams(window.location.search);
-    let orderId = urlParams.get('orderId') || urlParams.get('id');
-    if (!orderId && window.location.hash.includes('?')) {
-        const hashParams = new URLSearchParams(window.location.hash.split('?')[1]);
-        orderId = hashParams.get('orderId') || hashParams.get('id');
-    }
+    const hashParams = new URLSearchParams(window.location.hash.split('?')[1] || '');
+    const orderId = hashParams.get('orderId') || hashParams.get('id') || urlParams.get('orderId') || urlParams.get('id');
 
     if (!orderId) {
         showReturnLoadError('Không tìm thấy mã đơn hàng.');
         return;
     }
 
-    let rmaData = null;
-
-    if (window.getSupabaseClient || window.SupabaseClient) {
-        const hashParams = new URLSearchParams(window.location.hash.split('?')[1] || '');
-        const supabaseRow = await loadReturnRequestFromSupabase(orderId, hashParams.get('returnId') || urlParams.get('returnId'));
-        if (supabaseRow) {
-            rmaData = normalizeReturnRequestRow(supabaseRow);
-        }
-    }
+    const result = await loadReturnRequestFromSupabase(orderId, hashParams.get('returnId') || urlParams.get('returnId'));
 
     if(version!==returnLoadVersion||!root.isConnected||owner!==returnOwner())return;
-    if (!rmaData) {
+    if (!result) {
         showReturnLoadError('Không tìm thấy yêu cầu đổi trả cho đơn hàng này.');
         return;
     }
 
-    if(version!==returnLoadVersion||!root.isConnected)return;
-
+    const { row, requests } = result;
+    const rmaData = normalizeReturnRequestRow(row);
+    const picker = root.querySelector('#rma-request-picker');
+    const select = picker.querySelector('select');
+    const requestDate = new Intl.DateTimeFormat('vi-VN', {
+        dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh',
+    });
+    select.replaceChildren(...requests.map((request, index) => {
+        const label = `Phiếu ${index + 1} · ${requestDate.format(new Date(request.created_at))} · ${getStatusLabel(returnStatus(request.request_status))}`;
+        return new Option(label, request.id, false, request.id === rmaData.rmaId);
+    }));
+    picker.hidden = requests.length < 2;
+    select.onchange = () => {
+        const params = new URLSearchParams({ orderId, returnId: select.value });
+        window.location.hash = `#return-detail?${params}`;
+    };
 
     document.getElementById('rma-id-title').textContent = `Yêu cầu đổi trả #${rmaData.rmaId}`;
 

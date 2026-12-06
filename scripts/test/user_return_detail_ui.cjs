@@ -11,12 +11,14 @@ const {chromium}=require('D:/Aboutme/Pawpal-infra/browser-check/node_modules/pla
    const file=path.join(process.cwd(),'my-client',url.pathname);if(!fs.existsSync(file))return route.abort();
    return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(file,'utf8')});
   });
-  async function setup(){
+  async function setup(returnId = ''){
    await page.goto('http://pawpal.test/?orderId=11111111-1111-4111-8111-111111111111');
+   if(returnId) await page.evaluate(id => history.replaceState(null, '', '#return-detail?returnId='+id), returnId);
    await page.evaluate(async()=>{
     localStorage.setItem('pawpal_current_user',JSON.stringify({id:'A'}));window.channels=0;window.removed=0;
     window.row={id:'return-A',sales_order_id:'order-A',request_status:'rejected',reason:'Customer reason',resolution_type:'Admin <img src=x onerror="window.hacked=true"> reason',created_at:'2026-10-26T03:00:00Z',return_type:'refund',return_request_detail:[]};
-    window.getSupabaseClient=()=>({from(){const query={select(){return this;},eq(){return this;},order(){return this;},limit(){return this;},async maybeSingle(){if(window.hold)await new Promise(r=>window.release=r);return {data:window.row};}};return query;},channel(){window.channels++;return {on(type,filter,callback){window.lastRealtime=callback;return this;},subscribe(){return this;}};},removeChannel(){window.removed++;}});
+    window.otherRows=[];
+    window.getSupabaseClient=()=>({from(){let id;const query={select(){return this;},eq(field,value){if(field==='id')id=value;return this;},order(){return this;},then(resolve){resolve({data:[window.row,...window.otherRows]});},async maybeSingle(){if(window.hold)await new Promise(r=>window.release=r);return {data:[window.row,...window.otherRows].find(row=>row.id===id)};}};return query;},channel(){window.channels++;return {on(type,filter,callback){window.lastRealtime=callback;return this;},subscribe(){return this;}};},removeChannel(){window.removed++;}});
     window.module=await import('/pages/user/modules/orders/return-detail.js');
    });
   }
@@ -41,6 +43,25 @@ const {chromium}=require('D:/Aboutme/Pawpal-infra/browser-check/node_modules/pla
   await page.evaluate(()=>{row.request_status='completed';row.replacement.order.order_status='completed';window.lastRealtime();});await page.waitForFunction(()=>document.getElementById('rma-status-badge').textContent==='Hoàn tất');
   assert.match(await page.locator('#rma-timeline').innerText(),/Đã giao/);assert.equal(await page.evaluate(()=>window.channels),1,'Existing channel is reused for replacement status');
   await page.evaluate(()=>{localStorage.setItem('pawpal_current_user',JSON.stringify({id:'B'}));document.dispatchEvent(new CustomEvent('auth_state_changed'));});assert.equal(await page.locator('#rma-timeline').count(),0);assert.deepEqual(errors,[]);
+  async function loadTwoRequests(){
+   await page.evaluate(async()=>{
+    const line=name=>({quantity:1,sales_order_detail:{product_name_snapshot:name,unit_price:100}});
+    row.return_request_detail=[line('Máy cho ăn')];
+    otherRows.push({...row,id:'return-B',created_at:'2026-10-26T04:00:00Z',request_status:'received',return_request_detail:[line('Bát ăn'),line('Đồ chơi'),line('Máy cho ăn')]});
+    await window.module.init();
+   });
+   await page.waitForFunction(()=>!document.querySelector('.return-detail-loading'));
+  }
+  await setup();
+  await loadTwoRequests();
+  assert.deepEqual(await page.locator('.rma-product-name').allTextContents(),['Máy cho ăn']);
+  assert.equal(await page.locator('#rma-request-picker select').inputValue(),'return-A');
+  await page.locator('#rma-request-picker select').selectOption('return-B');
+  assert.match(new URL(page.url()).hash,/returnId=return-B/);
+  await setup('return-B');
+  await loadTwoRequests();
+  assert.deepEqual(await page.locator('.rma-product-name').allTextContents(),['Bát ăn','Đồ chơi','Máy cho ăn']);
+  assert.equal(await page.locator('#rma-request-picker select').inputValue(),'return-B');
   console.log('PASS Chrome offline: real return detail HTML/module, escaped rejection/tracking, replacement link/status/completion, one existing channel, VN time and actor cleanup. No Cloud calls.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

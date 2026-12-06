@@ -29,7 +29,11 @@ const read = path => fs.readFileSync(path, 'utf8');
             window.latest = {
                 id: 'SO-TEST', rawId: 'order', updatedAt: 'fresh', rawStatus: 'completed',
                 customerName: 'Khách kiểm thử', phone: '0900000000', total: 1550000,
-                products: [{ lineId: 'line', name: 'Máy cho ăn', sku: 'SKU-TEST', price: 1550000, quantity: 1, stock: 49 }],
+                products: [
+                    { lineId: 'line', name: 'Máy cho ăn', sku: 'SKU-TEST', price: 1550000, quantity: 1, stock: 49 },
+                    { lineId: 'bowl', name: 'Bát ăn', sku: 'BOWL', price: 88000, quantity: 1 },
+                    { lineId: 'toy', name: 'Đồ chơi', sku: 'TOY', price: 120000, quantity: 1 }
+                ],
                 returnRequests: [activeReturn]
             };
             window.PawpalOrders = {
@@ -37,7 +41,14 @@ const read = path => fs.readFileSync(path, 'utf8');
                 controllers: {}, helpers: { showToast() {} },
                 fetchOrdersData: async () => {}, fetchProductsData: async () => {}
             };
-            window.PawpalOrdersModule = {};
+            window.PawpalOrdersModule = {
+                openOrderDetail(id) {
+                    window.openedDetail = id;
+                    document.getElementById('subtab-tab-order-detail').classList.add('active');
+                    document.getElementById('orderDetailData').style.display = '';
+                    PawpalOrders.renderSalesReturns(PawpalOrders.state.orders.find(order => order.id === id));
+                }
+            };
             window.PawpalOrderV1 = { orders: async ({ id }) => id === latest.rawId ? [latest] : [] };
             window.getSupabaseClient = () => ({
                 rpc: async (name, args) => {
@@ -58,20 +69,17 @@ const read = path => fs.readFileSync(path, 'utf8');
         await page.addScriptTag({ content: read(modulePath + 'subtabs/tab-order-detail.js') });
         const open = () => page.evaluate(() => PawpalOrdersModule.openReturnRefundModal('SO-TEST'));
         const modal = page.locator('#modalReturnRefund');
-        const choose = modal.locator('.rma-item-select-checkbox');
-        const quantity = modal.locator('.rma-item-qty-input');
+        const choose = modal.locator('.rma-item-select-checkbox[data-line-id="line"]');
+        const quantity = choose.locator('xpath=ancestor::tr').locator('.rma-item-qty-input');
         const save = modal.locator('#btnSubmitRmaTicket');
 
-        // A fresh pending return consumes the full sale even when replacement stock exists.
+        // Two unclaimed products in the order must not open the new-return form.
         await open();
-        assert.equal(await choose.isDisabled(), true);
-        assert.equal(await quantity.inputValue(), '0');
-        assert.equal(await save.isDisabled(), true);
-        assert.equal(await modal.locator('#rmaNewReturnInspection').isVisible(), false);
-        assert.match(await modal.locator('#rmaAvailability').textContent(), /đã có phiếu đổi trả đang chờ/);
-        await page.locator('#btnOpenPendingRma').click();
         assert.equal(await modal.isVisible(), false);
+        assert.equal(await modal.locator('.rma-item-select-checkbox').count(), 0);
+        assert.equal(await page.locator('#modalSalesReturnReceipt').isVisible(), true);
         assert.match(await page.locator('#salesReturnReceiptMeta').textContent(), /Hư hỏng khi vận chuyển/);
+        assert.deepEqual(await page.locator('#salesReturnRequestedItems li').allTextContents(), ['Máy cho ăn · SKU-TEST · Số lượng yêu cầu 1']);
         assert.equal(await page.evaluate(() => writes.length), 0);
         await page.locator('#salesReturnSaleable').selectOption('false');
         await page.locator('#salesReturnReceived').check();
@@ -83,11 +91,28 @@ const read = path => fs.readFileSync(path, 'utf8');
         assert.equal(receipt.args.p_return_id, 'existing-return');
         assert.equal(receipt.args.p_expected_updated_at, 'return-version');
         assert.equal(receipt.args.p_details.saleable, false);
+        assert.equal(receipt.args.p_details.lines, undefined);
+
+        await page.evaluate(() => {
+            latest.returnRequests.push({
+                id: 'second-return', request_status: 'approved', reason: 'Giao nhầm',
+                lines: [{ sales_order_detail_id: 'bowl', quantity: 1 }]
+            });
+        });
+        await open();
+        assert.equal(await page.evaluate(() => openedDetail), 'SO-TEST');
+        assert.equal(await modal.isVisible(), false);
+        assert.equal(await page.locator('#detailOrderRmaBannerContainer li').count(), 2);
+        await page.locator('#detailOrderRmaBannerContainer').getByRole('button', {name: 'Xử lý hàng trả'}).nth(1).click();
+        assert.deepEqual(await page.locator('#salesReturnRequestedItems li').allTextContents(), ['Bát ăn · BOWL · Số lượng yêu cầu 1']);
+        await page.evaluate(() => document.getElementById('modalSalesReturnReceipt').classList.remove('active'));
 
         // Only active requests for the same sale line count. Limit input to the unclaimed units.
         await page.evaluate(() => {
             latest.products[0].quantity = 3;
             latest.products[0].stock = 0;
+            activeReturn.request_status = 'received';
+            latest.returnRequests.pop();
             latest.returnRequests.push(
                 { request_status: 'rejected', lines: [{ sales_order_detail_id: 'line', quantity: 2 }] },
                 { request_status: 'cancelled', lines: [{ sales_order_detail_id: 'line', quantity: 1 }] },
@@ -95,7 +120,6 @@ const read = path => fs.readFileSync(path, 'utf8');
             );
         });
         await open();
-        assert.equal(await page.locator('#btnOpenPendingRma').isVisible(), false);
         assert.equal(await modal.locator('#rmaNewReturnInspection').isVisible(), true);
         assert.equal(await quantity.getAttribute('max'), '2');
         await choose.check();

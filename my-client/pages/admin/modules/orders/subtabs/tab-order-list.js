@@ -1235,7 +1235,6 @@
         const modal = document.getElementById('modalReturnRefund');
         const save = document.getElementById('btnSubmitRmaTicket');
         const remainingMessage = document.getElementById('rmaAvailability');
-        const existingButton = document.getElementById('btnOpenPendingRma');
         const inspection = document.getElementById('rmaNewReturnInspection');
         const errorMessage = document.getElementById('rmaSaveError');
         const tbody = document.getElementById('rmaItemsTableBody');
@@ -1244,8 +1243,6 @@
         state.rmaOrderSnapshot = null;
         save.disabled = true;
         inspection.style.display = 'none';
-        existingButton.hidden = true;
-        existingButton.onclick = null;
         errorMessage.hidden = true;
         tbody.replaceChildren();
         remainingMessage.textContent = 'Đang kiểm tra số lượng còn được đổi trả…';
@@ -1269,6 +1266,20 @@
             }
 
             const requests = freshOrder.returnRequests || [];
+            const pending = requests.filter(request => ['pending', 'approved'].includes(request.request_status));
+            if (pending.length) {
+                modal.classList.remove('active');
+                const [request] = pending;
+                const hasReplacement = Array.isArray(request.replacement) ? request.replacement.length : request.replacement;
+                if (pending.length === 1 && !hasReplacement) {
+                    PawpalOrders.openSalesReturnReceipt(freshOrder.rawId, request.id, freshOrder);
+                } else {
+                    order.returnRequests = requests;
+                    PawpalOrdersModule.openOrderDetail(freshOrder.id);
+                }
+                return;
+            }
+
             const reservedByLine = new Map();
             // Match the quantities counted by validate_return_line in Supabase.
             for (const request of requests) {
@@ -1304,16 +1315,6 @@
             remainingMessage.hidden = hasRemaining;
             if (!hasRemaining) {
                 remainingMessage.textContent = 'Đơn không còn số lượng để tạo phiếu mới. Kiểm tra các phiếu đổi trả trong hồ sơ đơn.';
-                const pending = requests.filter(request => ['pending', 'approved'].includes(request.request_status)
-                    && !(Array.isArray(request.replacement) ? request.replacement.length : request.replacement));
-                if (pending.length === 1) {
-                    remainingMessage.textContent = 'Đơn đã có phiếu đổi trả đang chờ xử lý. Mở phiếu để xác nhận đã nhận và kiểm định hàng.';
-                    existingButton.hidden = false;
-                    existingButton.onclick = () => {
-                        modal.classList.remove('active');
-                        PawpalOrders.openSalesReturnReceipt(freshOrder.rawId, pending[0].id, freshOrder);
-                    };
-                }
             }
         } catch (error) {
             if (version !== rmaOpenVersion || !modal.classList.contains('active')) return;

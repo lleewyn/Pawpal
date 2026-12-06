@@ -1400,7 +1400,7 @@
         <div class="admin-modal-card rma-modal-card" style="width: 740px; max-width: 95vw;">
             <form id="formReturnRefund" novalidate onsubmit="return false;">
                 <div class="modal-header-clean">
-                    <div class="modal-title-clean">Tiếp nhận đổi trả và hoàn tiền (RMA)</div>
+                    <div class="modal-title-clean">Tạo yêu cầu đổi trả</div>
                     <button type="button" class="modal-btn-close-text" data-close-modal="modalReturnRefund" onclick="PawpalOrdersModule.closeModal('modalReturnRefund')">Đóng</button>
                 </div>
 
@@ -1453,7 +1453,7 @@
                                         <th scope="col" style="width: 36px; text-align: center;">Chọn</th>
                                         <th scope="col">Tên sản phẩm</th>
                                         <th scope="col" style="width: 60px; text-align: center;">Mua</th>
-                                        <th scope="col" style="width: 75px; text-align: center;">SL Trả</th>
+                                        <th scope="col" style="width: 75px; text-align: center;">Số lượng trả</th>
                                         <th scope="col" style="width: 100px; text-align: right;">Đơn giá</th>
                                     </tr>
                                 </thead>
@@ -1463,7 +1463,6 @@
                             </table>
                         </div>
                         <p id="rmaAvailability" role="status" hidden style="color:var(--text-muted);margin:8px 0"></p>
-                        <button type="button" class="admin-btn admin-btn-secondary" id="btnOpenPendingRma" hidden>Xử lý phiếu đang chờ</button>
                     </div>
 
                     <!-- CHÍNH SÁCH KIỂM ĐỊNH TỒN KHO VÀ NHẬP LẠI -->

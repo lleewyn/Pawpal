@@ -15,7 +15,7 @@
  el('modalReturnRefund').parentElement.append(modal);
  let selected=null,busy=false,session=0;const choices=new Map(),requests=new Map();
  const messages={sales_replacement_exists:'Yêu cầu này đã có đơn thay thế. Tải lại để xem.',sales_return_changed:'Yêu cầu đã thay đổi. Đóng và mở lại để đối chiếu.',sales_replacement_state_invalid:'Đổi hàng cần nhận và kiểm định hàng cũ; gửi bù cần yêu cầu còn hiệu lực.',sales_replacement_refund_review_required:'Đơn đã có hoàn tiền hoặc bồi hoàn khác. Cần đối soát trước khi tiếp tục.',sales_replacement_variant_invalid:'Sản phẩm đã ngừng bán hoặc gửi bù khác SKU gốc.',sales_replacement_lines_invalid:'Sản phẩm và số lượng chưa khớp yêu cầu.',sales_request_conflict:'Yêu cầu đã được ghi với nội dung khác. Tải lại để đối chiếu.'};
- m.appendSalesReplacementControls=(section,order,r)=>{
+ m.appendSalesReplacementControls=(section,actions,order,r)=>{
   if(window.PAWPAL_SALES_REPLACEMENTS_ENABLED!==true)return;
   const link=linkOf(r);
   if(link?.order){
@@ -23,10 +23,10 @@
    const status={pending:'Đang chuẩn bị',confirmed:'Đã xác nhận',packing:'Đang đóng gói',shipped:'Đang giao',shipping:'Đang giao',completed:'Đã giao',delivered:'Đã giao',cancelled:'Đã hủy'};
    text.textContent=(link.kind==='resend'?'Gửi bù':'Đổi hàng')+' · '+link.order.order_code+' · '+(status[link.order.order_status]||'Cần đối soát')+(link.order.tracking_code?' · Vận đơn '+link.order.tracking_code:'')+' · Không thu thêm tiền';section.append(text);
    const button=document.createElement('button');button.type='button';button.className='admin-btn admin-btn-secondary';button.textContent='Xem đơn thay thế';
-   button.onclick=async()=>{button.disabled=true;try{const target=await m.ensureOrder(link.order_id,{force:true});if(target)window.PawpalOrdersModule.openOrderDetail(target.id);}catch{m.helpers.showToast('Không tải được đơn thay thế.','warning');}finally{button.disabled=false;}};section.append(button);return;
+   button.onclick=async()=>{button.disabled=true;try{const target=await m.ensureOrder(link.order_id,{force:true});if(target)window.PawpalOrdersModule.openOrderDetail(target.id);}catch{m.helpers.showToast('Không tải được đơn thay thế.','warning');}finally{button.disabled=false;}};actions.append(button);return;
   }
   if(!link&&((r.return_type==='exchange'&&r.request_status==='received')||(r.return_type==='resend'&&['pending','approved','received'].includes(r.request_status)))){
-   const button=document.createElement('button');button.type='button';button.className='admin-btn admin-btn-secondary';button.textContent=r.return_type==='resend'?'Tạo đơn gửi bù':'Tạo đơn đổi hàng';button.onclick=()=>m.openSalesReplacement(order,r);section.append(button);
+   const button=document.createElement('button');button.type='button';button.className='admin-btn admin-btn-secondary';button.textContent=r.return_type==='resend'?'Tạo đơn gửi bù':'Tạo đơn đổi hàng';button.onclick=()=>m.openSalesReplacement(order,r);actions.append(button);
   }
  };
  m.openSalesReplacement=(order,r)=>{

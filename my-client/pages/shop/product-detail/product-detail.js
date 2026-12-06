@@ -952,7 +952,7 @@ async function loadPublicProductReviews(product){
             });
         }
         document.getElementById('productReviewAverage').textContent = total ? (rows.reduce((sum,r)=>sum+Number(r.rating),0)/total).toFixed(1)+' / 5' : '— / 5';
-        summary.textContent = total ? `Dựa trên ${total} đánh giá công bố` : 'Chưa có đánh giá công bố';
+        document.getElementById('productReviewSummary').textContent = total ? `Dựa trên ${total} đánh giá công bố` : 'Chưa có đánh giá công bố';
         document.getElementById('productReviewDistribution').innerHTML = [5,4,3,2,1].map(star=>{
             const count=rows.filter(r=>Number(r.rating)===star).length, percent=total?Math.round(count/total*100):0;
             return `<div class="pd-distribution-row"><span>${star} sao</span><div class="pd-distribution-track"><span style="width:${percent}%"></span></div><span>${count} (${percent}%)</span></div>`;

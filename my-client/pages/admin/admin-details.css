@@ -323,6 +323,16 @@ body.admin-body .services-module #detailBookingCustomerNote {
     font-style: normal;
 }
 body.admin-body .orders-module #detailOrderRmaBannerContainer:empty { display: none; }
+.orders-module .sales-return-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+.orders-module .sales-return-actions > [hidden],
+.orders-module .sales-return-actions:not(:has(> :not([hidden]))) {
+    display: none;
+}
 body.admin-body .admin-detail-surface .financial-summary-list .total-row {
     border: none;
     padding-top: 12px;
