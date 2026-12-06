@@ -32,6 +32,8 @@ function findCartItem(items,id) {
     return matches[0];
 }
 const resolveCustomerId = resolveAuthenticatedCustomerId;
+// Only the owner-checked history RPC can supply this option for paginated reads.
+const verifiedHistoryOwner = Symbol('verifiedHistoryOwner');
 async function ownHistoryPage(user,kind,{status='all',query='',page=1}={}){
     const db=window.getSupabaseClient?.()||window.SupabaseClient;
     if(!db)throw Error('Chưa kết nối được dữ liệu.');
@@ -128,15 +130,15 @@ export const API = {
         const options={page,status,query};
         return swrFetch('bookings', user, async () => {
             const meta=await ownHistoryPage(user,'bookings',options);
-            return {rows:await this.getUserBookings(user,{ids:meta.ids,summary:meta.summaries}),meta};
+            return {rows:await this.getUserBookings(user,{ids:meta.ids,summary:meta.summaries,[verifiedHistoryOwner]:meta.owner}),meta};
         }, options, onRefresh);
     },
-    async getUserBookings(userOrId, { id = null, ids = null, summary = null } = {}) {
+    async getUserBookings(userOrId, { id = null, ids = null, summary = null, [verifiedHistoryOwner]: historyOwner } = {}) {
         if(Array.isArray(ids)&&!ids.length)return [];
         const db = window.getSupabaseClient ? window.getSupabaseClient() : window.SupabaseClient;
         if (!db || !userOrId) throw new Error('Vui lòng đăng nhập để tải dữ liệu.');
         try {
-            const customerId = await resolveCustomerId(db, userOrId);
+            const customerId = historyOwner || await resolveCustomerId(db, userOrId);
             if (!customerId) return [];
 
             let query = db
@@ -265,29 +267,20 @@ export const API = {
         return swrFetch('orders', user, async () => {
             const meta=await ownHistoryPage(user,'orders',options);
             if (!meta.ids.length) return {rows:[],meta,returns:[],reviews:[]};
-            const db=window.getSupabaseClient?.()||window.SupabaseClient;
-            const [rows, returns] = await Promise.all([
-                this.getUserOrders(user,{ids:meta.ids,summary:meta.summaries}),
-                db.from('return_request').select('sales_order_id').in('sales_order_id', meta.ids)
-            ]);
-            if (returns.error) throw returns.error;
-            const lineIds=rows.flatMap(order => (order.products || []).map(product => product.lineId)).filter(Boolean);
-            const reviews = lineIds.length ? await db.from('review').select('sales_order_detail_id').in('sales_order_detail_id',lineIds) : {data:[]};
-            if (reviews.error) throw reviews.error;
-            const reviewedIds=new Set((reviews.data||[]).map(row=>row.sales_order_detail_id));
+            const rows = await this.getUserOrders(user,{ids:meta.ids,summary:meta.summaries,[verifiedHistoryOwner]:meta.owner});
             return {
                 rows,meta,
-                returns:(returns.data||[]).map(row=>row.sales_order_id),
-                reviews:rows.filter(order => order.products?.length && order.products.every(product => reviewedIds.has(product.lineId))).map(order=>order.id)
+                returns:rows.filter(order => order.returnRequestId).map(order => order._supabaseId),
+                reviews:rows.filter(order => order.allProductsReviewed).map(order => order.id)
             };
         }, options, onRefresh);
     },
-    async getUserOrders(userOrId, { id = null, ids = null, summary = null } = {}) {
+    async getUserOrders(userOrId, { id = null, ids = null, summary = null, [verifiedHistoryOwner]: historyOwner } = {}) {
         if(Array.isArray(ids)&&!ids.length)return [];
         const db = window.getSupabaseClient ? window.getSupabaseClient() : window.SupabaseClient;
         if (!db || !userOrId) throw new Error('Vui lòng đăng nhập để tải dữ liệu.');
         try {
-            const customerId = await resolveCustomerId(db, userOrId);
+            const customerId = historyOwner || await resolveCustomerId(db, userOrId);
             if (!customerId) return [];
 
             let query = db
@@ -299,16 +292,20 @@ export const API = {
                     delivery_option_id, shipping_provider_id, tracking_code, shipped_at, delivered_at, shipping_status,
                     sales_order_detail (
                         id, product_variant_id, quantity, unit_price, discount_amount,
-                        product_name_snapshot, sku_snapshot
+                        product_name_snapshot, sku_snapshot${historyOwner ? ', review(id)' : ''}
                     ),
                     payment (
                         id, payment_code, amount, transaction_status, payment_type, succeeded_at, payment_method_config_id
-                    )
+                    )${historyOwner ? ', returns:return_request!sales_order_id(id)' : ''}
                 `)
                 .eq('customer_id', customerId)
                 .order('created_at', { ascending: false });
             if (id) query = query.eq(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id) ? 'id' : 'order_code', id);
             if(ids)query=query.in('id',ids);
+            if (historyOwner) query = query
+                .order('created_at', { referencedTable: 'returns', ascending: true })
+                .order('id', { referencedTable: 'returns' })
+                .limit(1, { referencedTable: 'returns' });
             const { data, error } = await query;
 
             if (error) { 
@@ -384,6 +381,11 @@ export const API = {
                     paymentMethod: paymentMethods.get(o.payment?.find(p=>p.payment_type==='collection')?.payment_method_config_id)?.short_name?.toLowerCase() || '',
                     paymentMethodName: paymentMethods.get(o.payment?.find(p=>p.payment_type==='collection')?.payment_method_config_id)?.name || 'Chưa xác định',
                     netPaid: paid,
+                    ...(historyOwner ? {
+                        returnRequestId: o.returns?.[0]?.id || null,
+                        allProductsReviewed: details.length > 0 && details.every(detail =>
+                            Array.isArray(detail.review) ? detail.review.length > 0 : Boolean(detail.review))
+                    } : {}),
                     products,
                     pricing: {
                         subtotal:    calculatedSubtotal,

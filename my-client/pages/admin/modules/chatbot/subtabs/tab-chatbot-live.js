@@ -342,7 +342,7 @@
 
         const mapped = {
             id: newMsg.id,
-            sender: newMsg.sender_type === 'customer' ? 'user' : (newMsg.sender_type === 'staff' ? 'agent' : 'bot'),
+            sender: ['customer', 'guest'].includes(newMsg.sender_type) ? 'user' : (newMsg.sender_type === 'staff' ? 'agent' : (newMsg.sender_type === 'system' ? 'system' : 'bot')),
             agentName: newMsg.sender_name || (newMsg.sender_type === 'staff' ? 'Chuyên viên CSKH' : 'PawPal Bot'),
             time: new Date(newMsg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             text: newMsg.content || '',

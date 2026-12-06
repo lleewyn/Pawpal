@@ -130,7 +130,7 @@
     const moduleHtmlCache = new Map();
     const routePreviewCache = new Map();
     let displayedRouteKey = null;
-    const assetVersion = 'account-20261206-progressive';
+    const assetVersion = 'account-20261206-reads';
     function routeCacheKey(routeKey) {
         return `${portalOwner}:${routeKey}:${window.location.hash || window.location.search}`;
     }

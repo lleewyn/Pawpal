@@ -165,9 +165,14 @@ function initFab(){
    const div=document.createElement('div');div.className='fab-chat-bubble '+(['customer','guest'].includes(row.sender_type)?'fab-chat-bubble--user':row.sender_type==='staff'?'fab-chat-bubble--staff':'fab-chat-bubble--bot');
    const name=document.createElement('div');name.className='fab-msg-time';name.textContent=({staff:'Nhân viên',bot:'PawPal',system:'Hệ thống',guest:'Bạn',customer:'Bạn'})[row.sender_type]+' · '+new Date(row.created_at).toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit'});div.append(name);
    const safety=safetyPresentation(row);
+   const safetyEvent=row.sender_type==='system'&&String(row.content||'').startsWith('Cảnh báo an toàn từ PawPal\n');
    if(safety){
     div.classList.add('fab-chat-safety-notice','fab-chat-safety-notice--'+safety.kind);
     const label=document.createElement('strong');label.className='fab-safety-label';label.textContent=safety.label;div.append(label);
+   }
+   if(safetyEvent){
+    div.classList.add('fab-chat-safety-notice','fab-chat-safety-notice--urgent');
+    const label=document.createElement('strong');label.className='fab-safety-label';label.textContent='Cần xử lý ngay';div.append(label);
    }
    if(row.metadata?.type==='csat_invitation'&&row.metadata.submitted){const thanks=document.createElement('p');thanks.textContent='PawPal đã nhận đánh giá. Cảm ơn bạn!';div.append(thanks);}
    else if(row.metadata?.type==='csat_invitation'){
@@ -178,7 +183,7 @@ function initFab(){
     submit.onclick=async()=>{if(!select.value)return;submit.disabled=true;try{await api('feedback',{conversationId:active,score:Number(select.value),comment:comment.value.trim()});row.metadata.submitted=true;div.textContent='PawPal đã nhận đánh giá. Cảm ơn bạn!';}catch(error){showError(error);submit.disabled=false;}};
     div.append(select,comment,submit);
    }else{const content=document.createElement('div');content.className='fab-message-content';content.style.whiteSpace='pre-wrap';
-    const value=String(row.content||'');let start=0;
+    const value=safetyEvent?row.content.slice(row.content.indexOf('\n')+1):String(row.content||'');let start=0;
     if(row.sender_type==='bot')for(const match of value.matchAll(/\[([^\]\n]{1,100})\]\((\/[^\s)]{1,200})\)/g)){
      const safe=/^\/(?:booking(?:\?service=[0-9a-f-]{36})?|product-detail\?id=[0-9a-f-]{36}|shop|services|return-guest|contact|login|user#(?:orders|bookings|pets|loyalty|diary|support|support-create|(?:order-detail|booking-detail)\?id=[0-9a-f-]{36}))$/.test(match[2]);if(!safe)continue;
      content.append(document.createTextNode(value.slice(start,match.index)));const a=document.createElement('a');a.className='fab-answer-link';a.textContent=match[1];a.href=match[2];if(match[2]==='/login'&&identity==='guest')a.onclick=event=>{event.preventDefault();membershipPrompt();};if(match[2]==='/user#support-create')a.onclick=openSupportRequest;content.append(a);start=match.index+match[0].length;

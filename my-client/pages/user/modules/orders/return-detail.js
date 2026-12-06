@@ -17,20 +17,23 @@ async function loadReturnRequestFromSupabase(orderId, returnId) {
             if (!lookup.data) return null;
             resolvedOrderId = lookup.data.id;
         }
-        const { data: requests, error: listError } = await db.from('return_request')
+        const listRead = db.from('return_request')
             .select('id,created_at,request_status')
             .eq('sales_order_id', resolvedOrderId)
             .order('created_at', { ascending: true })
             .order('id');
+        const readRequest = id => db.from('return_request')
+            .select('*, '+(window.PAWPAL_SALES_REPLACEMENTS_ENABLED===true?'replacement:sales_replacement(order_id,kind,order:order_id(id,order_code,order_status,tracking_code,shipping_status)),':'')+' return_request_detail(*, sales_order_detail(product_name_snapshot,sku_snapshot,unit_price))')
+            .eq('sales_order_id', resolvedOrderId)
+            .eq('id', id)
+            .maybeSingle();
+        const [list, explicitRequest] = await Promise.all([listRead, returnId ? readRequest(returnId) : null]);
+        const { data: requests, error: listError } = list;
         if (listError) throw listError;
         const selectedId = returnId || requests?.[0]?.id;
         if (!selectedId) return null;
 
-        const { data, error } = await db.from('return_request')
-            .select('*, '+(window.PAWPAL_SALES_REPLACEMENTS_ENABLED===true?'replacement:sales_replacement(order_id,kind,order:order_id(id,order_code,order_status,tracking_code,shipping_status)),':'')+' return_request_detail(*, sales_order_detail(product_name_snapshot,sku_snapshot,unit_price))')
-            .eq('sales_order_id', resolvedOrderId)
-            .eq('id', selectedId)
-            .maybeSingle();
+        const { data, error } = explicitRequest || await readRequest(selectedId);
 
         if (error) {
             console.warn('[ReturnDetail] Supabase lookup error:', error.message || error);

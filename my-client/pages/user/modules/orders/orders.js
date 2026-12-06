@@ -264,8 +264,10 @@ function createOrderCard(order) {
     // - Nếu đã có yêu cầu / trạng thái trả hàng: hiển thị Chi tiết đổi trả
     // - Khách chỉ được tạo yêu cầu đổi/trả mới khi ở trạng thái Đã giao (trong thời hạn 7 ngày)
     if (alreadyReturned) {
+        const returnParams = new URLSearchParams({ orderId: order._supabaseId || orderId });
+        if (order.returnRequestId) returnParams.set('returnId', order.returnRequestId);
         actionButtonsHtml += `
-            <a href="#return-detail?orderId=${encodeURIComponent(orderId)}" class="btn-order-action btn-action-modify" onclick="event.stopPropagation()">
+            <a href="#return-detail?${escapeHtml(returnParams.toString())}" class="btn-order-action btn-action-modify" onclick="event.stopPropagation()">
                 Chi tiết đổi trả
             </a>
         `;

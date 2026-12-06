@@ -117,16 +117,17 @@ async function syncUserProfileFromSupabase(user, cache = true) {
         const phone = user.phone || user.phone_main || '';
         const snapshotRead = loadCustomerProfileSnapshot(client).catch(() => null);
 
-        let custRecord = null;
+        const readAccount = id => Promise.all([
+            client.from('customer').select('id, customer_code, customer_status, contact_email').eq('id', id).maybeSingle(),
+            client.from('customer_membership').select('membership_tier(tier_name, discount_percent)').eq('customer_id', id).maybeSingle(),
+            client.from('customer_point_balance').select('total_paw_points').eq('customer_id', id).maybeSingle()
+        ]);
+        let account = [];
         if (customerId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId)) {
-            const { data } = await client.from('customer')
-                .select('id, customer_code, customer_status, contact_email')
-                .eq('id', customerId)
-                .maybeSingle();
-            custRecord = data;
+            account = await readAccount(customerId);
         }
 
-        if (!custRecord && phone) {
+        if (!account[0]?.data && phone) {
             const cleanPhone = phone.replace(/[^0-9]/g, '');
             const phoneRow = await client.from('customer_phone')
                 .select('customer_id')
@@ -134,21 +135,15 @@ async function syncUserProfileFromSupabase(user, cache = true) {
                 .limit(1)
                 .maybeSingle();
             if (phoneRow.data?.customer_id) {
-                const { data } = await client.from('customer')
-                    .select('id, customer_code, customer_status, contact_email')
-                    .eq('id', phoneRow.data.customer_id)
-                    .maybeSingle();
-                custRecord = data;
+                account = await readAccount(phoneRow.data.customer_id);
             }
         }
 
+        const [customer, memRes, pointRes] = account;
+        const custRecord = customer?.data;
         if (custRecord) {
             customerId = custRecord.id;
-            const [snapshot, memRes, pointRes] = await Promise.all([
-                snapshotRead,
-                client.from('customer_membership').select('membership_tier(tier_name, discount_percent)').eq('customer_id', customerId).maybeSingle(),
-                client.from('customer_point_balance').select('total_paw_points').eq('customer_id', customerId).maybeSingle()
-            ]);
+            const snapshot = await snapshotRead;
             if (memRes.error || pointRes.error) throw new Error('Không thể tải hồ sơ mới nhất.');
 
             const hasSnapshot = snapshot?.id === customerId && snapshot.revision && Array.isArray(snapshot.addresses);

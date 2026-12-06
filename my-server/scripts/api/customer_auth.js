@@ -86,16 +86,18 @@ function createCustomerAuth({ admin, clientFactory, store = createSupabaseAuthSt
         };
     }
     async function identity(authId) {
-        const staff = await admin.from('staff').select('id').eq('auth_user_id', authId).limit(1);
-        if (staff.error || staff.data?.length) throw new Error('Phiên đăng nhập không thuộc tài khoản khách hàng.');
-        const result = await admin.from('customer').select(`
+        const [staff, result] = await Promise.all([
+            admin.from('staff').select('id').eq('auth_user_id', authId).limit(1),
+            admin.from('customer').select(`
             id,
             contact_email,
             customer_status,
             customer_profile(full_name, gender, date_of_birth),
             customer_phone(phone_number, is_primary),
             customer_membership(membership_tier(tier_name))
-        `).eq('auth_user_id', authId).maybeSingle();
+            `).eq('auth_user_id', authId).maybeSingle()
+        ]);
+        if (staff.error || staff.data?.length) throw new Error('Phiên đăng nhập không thuộc tài khoản khách hàng.');
         if (result.error || !result.data) throw new Error('Không tìm thấy hồ sơ khách hàng.');
         const c = result.data;
         const isActive = c.customer_status === 'active' || c.customer_status === 'ACTIVE' || c.customer_status === 'dang_hoat_dong';

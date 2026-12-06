@@ -13,7 +13,7 @@ const newPet=/\b(?:be (?:khac|thu (?:hai|ba|tu))|(?:gio|bay gio|con) (?:minh |to
 function isPublicFollowup(question){
     const q=fold(question);
     return q.length<=150&&!privateTopic.test(q)&&(
-        asksForOptions.test(q)||/^(?:(?:vay|the|neu)(?:\s|$)|(?:be |cho )?(?:meo|cun|cho|\d+(?:[.,]\d+)?\s*kg)\b|gia bao nhieu|bao nhieu|con bao nhieu|gio sao)/.test(q)
+        asksForOptions.test(q)||/^(?:(?:vay|the|neu|quay lai|ve lai|tro lai|con ve)(?:\s|$)|(?:be |cho )?(?:meo|cun|cho|\d+(?:[.,]\d+)?\s*kg)\b|gia bao nhieu|bao nhieu|con bao nhieu|gio sao)/.test(q)
     );
 }
 
@@ -21,7 +21,8 @@ function publicFacts(question){
     const q=fold(question);
     const handover=newPet.exec(q);
     const petDetails=handover?q.slice(handover.index):q;
-    const weights=[...new Set(Array.from(petDetails.matchAll(/\b(\d{1,3}(?:[.,]\d{1,2})?)\s*kg\b/g),m=>Number(m[1].replace(',','.'))).filter(kg=>kg>0&&kg<=200))];
+    const weightDetails=petDetails.replace(/\b(?:khong phai|khong con|khong den) \d{1,3}(?:[.,]\d{1,2})?\s*kg\b/g,'');
+    const weights=[...new Set(Array.from(weightDetails.matchAll(/\b(\d{1,3}(?:[.,]\d{1,2})?)\s*kg\b/g),m=>Number(m[1].replace(',','.'))).filter(kg=>kg>0&&kg<=200))];
     const serviceText=q.replace(/\b(?:tam su|tam trang|an tam|yen tam|quan tam)\b/g,'');
     const trim=trimQuestion.test(serviceText), bath=/\btam\b/.test(serviceText);
     const matchedTopics=Object.keys(topics).filter(name=>topics[name].test(serviceText)||(name==='grooming'&&trim));
@@ -45,10 +46,14 @@ function buildSafeConversationContext(question,recent=[],{recentConversation=tru
         previous.push(facts);
         if(facts.topic||!isPublicFollowup(text)){oldestIsFollowup=false;break;}
     }
-    if(recentConversation&&isPublicFollowup(question)&&oldestIsFollowup&&!current.topic&&stored&&Object.hasOwn(topics,stored.topic))previous.push({
+    const explicitReturn=/^(?:quay lai|ve lai|tro lai|con ve)\b/.test(q)&&current.topic===stored?.topic;
+    if(explicitReturn)previous.length=0;
+    if(recentConversation&&isPublicFollowup(question)&&(explicitReturn||oldestIsFollowup&&!current.topic)&&stored&&Object.hasOwn(topics,stored.topic))previous.push({
         topic:stored.topic,pet:['cat','dog'].includes(stored.pet)?stored.pet:undefined,
         kg:Number.isFinite(stored.kg)&&stored.kg>0&&stored.kg<=200?stored.kg:undefined,
-        concern:['dryer_anxiety','handling_anxiety'].includes(stored.concern)?stored.concern:undefined
+        concern:['dryer_anxiety','handling_anxiety'].includes(stored.concern)?stored.concern:undefined,
+        groomingService:stored.grooming==='bath'?'tắm':stored.grooming==='trim'?'cắt tỉa':undefined,
+        asksPrice:stored.price===true
     });
     const sources=[current,...previous];
     const activeTopic=sources.find(facts=>facts.topic)?.topic;

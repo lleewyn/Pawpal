@@ -421,6 +421,8 @@ body.admin-body .admin-ui-standard.admin-ui-customer-reference :is(.admin-btn,.a
 #staffHandoverModal .workspace-intake-prior { overflow-wrap: anywhere; }
 .workspace-checkout-explanation { margin: 0; color: #4F7A65; font-size: 13px; line-height: 1.5; }
 #staffSalesModal [hidden] { display: none !important; }
+#staffSalesAddGuest { justify-self: start; border: 0; padding: 2px 0; background: transparent; color: #236B48; font-size: 12px; font-weight: 600; cursor: pointer; }
+#staffSalesAddGuest:disabled { opacity: .55; cursor: not-allowed; }
 .workspace-sales-lines { display: grid; gap: 12px; }
 .workspace-sales-line { display: grid; grid-template-columns: minmax(0,1fr) 90px auto; gap: 12px; align-items: center; }
 .workspace-sales-line strong { display: block; color: #203A2C; font-size: 13px; overflow-wrap: anywhere; }

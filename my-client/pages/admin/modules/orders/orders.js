@@ -2,6 +2,7 @@
 (function () {
     'use strict';
     const allowed = () => window.PawpalAdminAccess?.isStaff() && PawpalAdminAccess.state.user.permissions.includes('work.sales.create');
+    const canAddCustomer = () => allowed() && PawpalAdminAccess.state.user.permissions.includes('work.customer.write');
     const el = (tag, text, cls) => { const node = document.createElement(tag); if (text != null) node.textContent = text; if (cls) node.className = cls; return node; };
     const money = value => new Intl.NumberFormat('vi-VN').format(Number(value)) + ' đ';
     async function rpc(name, args) { const {data,error} = await getSupabaseClient().rpc(name,args); if (error) throw error; return data; }
@@ -24,22 +25,24 @@
         const phoneInput = field('phone','Số điện thoại liên hệ','tel');
         phoneInput.autocomplete = 'tel';
         phoneInput.maxLength = 24;
+        const addGuest = el('button','Thêm khách vãng lai','workspace-text-button');
+        addGuest.type = 'button';
+        addGuest.id = 'staffSalesAddGuest';
+        groups.customer.append(addGuest);
         field('product','Tìm sản phẩm hoặc mã SKU','text',false,true);
         const lines = el('div',null,'workspace-sales-lines workspace-field-wide'); lines.id='staffSalesLines';grid.append(lines);
         field('mode','Ưu đãi','select'); for(const[value,text]of [['none','Không áp dụng'],['tier','Theo hạng thành viên'],['voucher','Mã ưu đãi'],['points','Quy đổi điểm']]){const option=el('option',text);option.value=value;fields.mode.append(option);}
         field('voucher','Mã ưu đãi'); const points=field('points','Số điểm quy đổi','number');points.min=0;points.max=100000000;points.step=1;
         field('note','Ghi chú','textarea',false,true);
-        const total = el('p','','workspace-booking-quote'), message = el('p','','workspace-error'), hint = el('p','Tạo đơn giữ hàng tại quầy. Thu tiền thực hiện sau khi tạo đơn.','workspace-checkout-explanation'); total.id='staffSalesQuote';total.setAttribute('role','status');message.setAttribute('role','alert');
+        const total = el('p','','workspace-booking-quote'), message = el('p','','workspace-error'); total.id='staffSalesQuote';total.setAttribute('role','status');message.setAttribute('role','alert');
         const footer=el('div',null,'workspace-modal-footer'),cancel=el('button','Hủy','admin-btn admin-btn-secondary'),save=el('button','Tạo đơn','admin-btn admin-btn-primary');save.id='staffSalesSave';cancel.type=save.type='button';cancel.dataset.closeModal=overlay.id;footer.append(cancel,save);
-        form.append(header,grid,total,hint,message,footer);card.append(form);overlay.append(card);document.body.append(overlay);
-        const state={customer:null,cart:[],quote:null,quoteSignature:'',generation:0,quoteTurn:0,saving:false,pending:null,onSaved:null,returnFocus:null};
+        form.append(header,grid,total,message,footer);card.append(form);overlay.append(card);document.body.append(overlay);
+        const state={customer:null,cart:[],quote:null,quoteSignature:'',generation:0,quoteTurn:0,saving:false,addingGuest:false,pending:null,onSaved:null,returnFocus:null};
         const pickers=[];
         const orderPhone = () => fields.phone.value.trim().replace(/[\s.()-]/g, '');
         function request(){return {p_customer_id:state.customer?.id,p_details:{delivery:false,receiver_name:state.customer?.full_name||null,receiver_phone:orderPhone()||null,discount_mode:fields.mode.value,voucher_code:fields.voucher.value.trim(),points:Number(fields.points.value||0),note:fields.note.value.trim()},p_lines:state.cart.map(item=>({variant_id:item.id,quantity:Number(item.quantity)}))};}
         const signature=()=>JSON.stringify(request());
         function validationMessage() {
-            if (!state.customer) return 'Chọn khách hàng từ danh sách gợi ý để tính tiền.';
-            if (!state.cart.length) return 'Thêm sản phẩm để tính tiền.';
             if (fields.phone.value.trim() && !/^\+?\d{8,15}$/.test(orderPhone())) return 'Nhập số điện thoại hợp lệ hoặc để trống.';
             if (state.cart.some(item=>!Number.isInteger(Number(item.quantity))||Number(item.quantity)<1||Number(item.quantity)>1000000)) return 'Số lượng phải là số nguyên từ 1 đến 1.000.000.';
             if (fields.mode.value==='points' && fields.points.value && (!Number.isInteger(Number(fields.points.value))||Number(fields.points.value)<0||Number(fields.points.value)>100000000)) return 'Nhập số điểm nguyên từ 0 đến 100.000.000.';
@@ -50,6 +53,8 @@
         const errorText=error=>({sales_available_stock_insufficient:'Số lượng vượt tồn còn có thể bán sau khi giữ hàng.',sales_variant_not_sellable:'Sản phẩm đã ngừng bán hoặc giá cần được kiểm tra.',sales_quote_changed:'Giá, ưu đãi hoặc tồn đã thay đổi. Tính lại đơn và kiểm tra trước khi tạo.',sales_voucher_not_applicable:'Mã ưu đãi không áp dụng cho đơn này.',sales_voucher_exhausted:'Mã ưu đãi đã hết lượt sử dụng.',sales_owned_voucher_required:'Khách chưa có mã ưu đãi khả dụng.',sales_points_insufficient:'Khách không đủ điểm để quy đổi.',sales_points_exceed_total:'Số điểm quy đổi vượt giá trị hàng hóa.',invalid_sales_checkout:'Chọn khách đang hoạt động và kiểm tra đơn.',sales_request_conflict:'Yêu cầu đã được ghi với nội dung khác. Tải lại để đối chiếu.'}[error.message]||(error.code==='42501'?'Bạn không có quyền tạo đơn. Tải lại để kiểm tra.':'Chưa xác nhận tạo đơn thành công. Giữ nguyên nội dung và thử lại.'));
         function update(){
             if(state.saving)return;resetQuote();message.textContent='';groups.voucher.hidden=fields.mode.value!=='voucher';groups.points.hidden=fields.mode.value!=='points';
+            addGuest.hidden = Boolean(state.customer) || !canAddCustomer();
+            if (!state.customer || !state.cart.length) return;
             const validation = validationMessage();
             if (validation) { total.textContent = validation; return; }
             const turn=state.quoteTurn,generation=state.generation,body=request(),sig=JSON.stringify(body);total.textContent='Đang tính tiền';
@@ -75,12 +80,33 @@
             let turn=0,timer,active=-1,buttons=[],page=1,restoringFocus=false;
             function restoreInputFocus(){restoringFocus=true;try{input.focus();}finally{restoringFocus=false;}}
             function hide(){turn++;clearTimeout(timer);menu.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');active=-1;buttons=[];}
+            function choose(row) {
+                hide();
+                onChoose(row);
+                if (key === 'customer') {
+                    input.readOnly = true;
+                    input.value = titleOf(row);
+                    const clear = el('button','✕ Bỏ chọn','workspace-text-button');
+                    clear.type = 'button';
+                    clear.onclick = () => {
+                        if (state.saving || state.addingGuest) return;
+                        reset();
+                        state.customer = null;
+                        fields.phone.value = '';
+                        update();
+                        input.focus();
+                    };
+                    selected.replaceChildren(el('span', titleOf(row)), clear);
+                    selected.hidden = false;
+                } else input.value = '';
+                restoreInputFocus();
+            }
             async function search(nextPage=1){
                 if(state.saving||input.readOnly)return;hide();page=nextPage;const current=turn,generation=state.generation,query=input.value.trim();if(query.length<minimum)return;
                 menu.replaceChildren(el('p','Đang tìm'));menu.hidden=false;input.setAttribute('aria-expanded','true');buttons=[];
                 try{const data=await rpc('get_staff_workspace',{p_kind:kind,p_query:query,p_id:null,p_page:page});if(current!==turn||generation!==state.generation)return;menu.replaceChildren();
                     for(const row of data.items){const text=String(titleOf(row)||'').trim();if(!text||/^\d+$/.test(text)||/^(unknown|null|undefined|chưa rõ|chưa cập nhật)$/i.test(text))continue;
-                        const button=el('button',null,'workspace-autocomplete-option');button.type='button';button.id=menu.id+buttons.length;button.setAttribute('role','option');button.setAttribute('aria-selected','false');button.append(el('strong',text),el('small',subtitleOf(row)));button.onclick=()=>{hide();onChoose(row);if(key==='customer'){input.readOnly=true;input.value=text;selected.replaceChildren(el('span',text));const clear=el('button','✕ Bỏ chọn','workspace-text-button');clear.type='button';clear.onclick=()=>{if(state.saving)return;reset();state.customer=null;fields.phone.value='';update();input.focus();};selected.append(clear);selected.hidden=false;}else input.value='';restoreInputFocus();};menu.append(button);buttons.push(button);
+                        const button=el('button',null,'workspace-autocomplete-option');button.type='button';button.id=menu.id+buttons.length;button.setAttribute('role','option');button.setAttribute('aria-selected','false');button.append(el('strong',text),el('small',subtitleOf(row)));button.onclick=()=>choose(row);menu.append(button);buttons.push(button);
                     }
                     if(!buttons.length)menu.append(el('p','Chưa có kết quả.'));
                     if(page>1||data.items.length===10){
@@ -99,9 +125,50 @@
             // Paging replaces the clicked button before this click reaches the overlay.
             // Its original event path still identifies the click as inside this picker.
             overlay.addEventListener('click',event=>{if(!event.composedPath().includes(group))hide();});pickers.push({hide,reset});
+            return { choose, search };
         }
-        picker('customer','customers',row=>row.full_name,row=>[row.phone_number,row.customer_code].filter(Boolean).join(' · '),row=>{state.customer=row;fields.phone.value=row.phone_number||fields.phone.value;update();},3);
+        const customerPicker = picker('customer','customers',row=>String(row.full_name||'').trim(),row=>[row.phone_number,row.customer_code].filter(Boolean).join(' · '),row=>{state.customer=row;fields.phone.value=row.phone_number||fields.phone.value;update();},3);
         picker('product','stock',row=>row.product_name,row=>row.sku_variant+' · '+money(row.sale_price),row=>{const existing=state.cart.find(item=>item.id===row.id);if(existing)existing.quantity=Number(existing.quantity)+1;else if(state.cart.length<100)state.cart.push({...row,quantity:1});paintLines();update();});
+        addGuest.onclick = async () => {
+            if (state.customer || state.saving || state.addingGuest || !canAddCustomer()) return;
+            message.textContent = '';
+            const name = customerInput.value.trim().replace(/\s+/g, ' ');
+            const phone = orderPhone().replace(/^\+84(?=\d{9}$)/, '0');
+            if (name.length < 2 || name.length > 120) {
+                message.textContent = 'Nhập tên khách vãng lai.';
+                customerInput.focus();
+                return;
+            }
+            if (!/^0\d{9}$/.test(phone)) {
+                message.textContent = 'Nhập số điện thoại Việt Nam gồm 10 chữ số để thêm khách vãng lai.';
+                phoneInput.focus();
+                return;
+            }
+            const generation = state.generation;
+            pickers.forEach(picker=>picker.hide());
+            state.addingGuest = addGuest.disabled = customerInput.disabled = phoneInput.disabled = true;
+            addGuest.textContent = 'Đang thêm khách…';
+            let existingPhone = false;
+            try {
+                const id = await rpc('create_customer_quick', { p_full_name: name, p_phone: phone });
+                if (generation !== state.generation) return;
+                if (typeof id !== 'string' || !id) throw Error('invalid_customer_result');
+                customerInput.disabled = false;
+                customerPicker.choose({ id, full_name: name, phone_number: phone });
+            } catch (error) {
+                if (generation !== state.generation) return;
+                existingPhone = error.message === 'customer_phone_exists';
+                message.textContent = existingPhone ? 'Số điện thoại đã có hồ sơ. Chọn đúng khách từ danh sách.'
+                    : error.code === '42501' ? 'Bạn không có quyền thêm khách vãng lai.' : 'Chưa thêm được khách. Vui lòng thử lại.';
+            } finally {
+                state.addingGuest = addGuest.disabled = customerInput.disabled = phoneInput.disabled = false;
+                addGuest.textContent = 'Thêm khách vãng lai';
+            }
+            if (existingPhone) {
+                customerInput.value = phone;
+                await customerPicker.search();
+            }
+        };
         function closeDialog(){state.generation++;resetQuote();pickers.forEach(picker=>picker.hide());overlay.classList.remove('active');overlay.setAttribute('aria-hidden','true');if(state.returnFocus?.isConnected)state.returnFocus.focus();}
         overlay.addEventListener('click',event=>{if(event.target===overlay||event.target.closest('[data-close-modal="'+overlay.id+'"]'))closeDialog();});
         overlay.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeDialog();return;}if(event.key!=='Tab')return;const nodes=[...overlay.querySelectorAll('button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled])')].filter(node=>node.offsetParent!==null),first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}});
@@ -115,7 +182,7 @@
             }catch(error){if(generation===state.generation){if(error.code==='PT409'){resetQuote();message.textContent=errorText(error)+' Đóng và mở lại để lập bản tính mới.';}else message.textContent=errorText(error);}}
             finally{state.saving=false;controls.forEach(node=>node.disabled=false);save.textContent='Tạo đơn';save.disabled=!state.quote||state.quoteSignature!==signature();}
         };
-        dialog={open:({onSaved}={})=>{if(state.saving)return;state.generation++;state.customer=null;state.cart=[];state.pending=null;state.onSaved=onSaved;state.returnFocus=document.activeElement;form.reset();pickers.forEach(picker=>picker.reset());paintLines();update();overlay.classList.add('active');overlay.setAttribute('aria-hidden','false');fields.customer.focus();},close:closeDialog,clear:()=>{closeDialog();form.reset();state.cart=[];state.customer=state.pending=state.onSaved=null;lines.replaceChildren();fields.phone.value='';pickers.forEach(picker=>picker.reset());}};return dialog;
+        dialog={open:({onSaved}={})=>{if(state.saving||state.addingGuest)return;state.generation++;state.customer=null;state.cart=[];state.pending=null;state.onSaved=onSaved;state.returnFocus=document.activeElement;form.reset();pickers.forEach(picker=>picker.reset());paintLines();update();overlay.classList.add('active');overlay.setAttribute('aria-hidden','false');fields.customer.focus();},close:closeDialog,clear:()=>{closeDialog();form.reset();state.cart=[];state.customer=state.pending=state.onSaved=null;lines.replaceChildren();fields.phone.value='';pickers.forEach(picker=>picker.reset());}};return dialog;
     }
     window.addEventListener('hashchange',()=>dialog?.close());
     window.PawpalStaffSales=Object.freeze({open:options=>{if(allowed())build().open(options);},closeAll:()=>dialog?.clear()});
