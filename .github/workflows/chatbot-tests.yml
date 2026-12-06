@@ -1,4 +1,4 @@
-name: Customer chatbot tests
+name: PawPal chatbot tests
 
 on:
   push:
@@ -8,6 +8,8 @@ on:
       - 'my-server/**'
       - 'my-client/components/fab/**'
       - 'my-client/pages/admin/modules/chatbot/**'
+      - 'my-client/pages/admin/admin-components.css'
+      - 'scripts/test/admin_fixed_roles_api.test.cjs'
       - 'scripts/test/chat*'
       - 'docs/chatbot/chatbot_test_matrix.csv'
       - 'package*.json'
@@ -18,6 +20,8 @@ on:
       - 'my-server/**'
       - 'my-client/components/fab/**'
       - 'my-client/pages/admin/modules/chatbot/**'
+      - 'my-client/pages/admin/admin-components.css'
+      - 'scripts/test/admin_fixed_roles_api.test.cjs'
       - 'scripts/test/chat*'
       - 'docs/chatbot/chatbot_test_matrix.csv'
       - 'package*.json'
@@ -52,6 +56,47 @@ jobs:
       - run: npm run test:chat:benchmark
       - run: npm install --no-save --package-lock=false @electric-sql/pglite@0.6.1
       - run: npm run test:chat:state-sql
+      - run: node scripts/test/chat_staff_read_permissions_sql.cjs
+      - run: npm install --prefix "$RUNNER_TEMP/pawpal-chat-db" --no-audit --no-fund embedded-postgres@17.12.0-beta.19
+      - run: PAWPAL_PG_MODULE_ROOT="$RUNNER_TEMP/pawpal-chat-db" npm run test:chat:concurrent
+  admin-staff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: >-
+          node --test scripts/test/admin_fixed_roles_api.test.cjs
+          scripts/test/chat_staff_answer_api.test.cjs scripts/test/chat_staff_history_api.test.cjs
+          scripts/test/chat_staff_provenance.test.cjs scripts/test/chat_stage3_ai_availability.test.cjs
+          scripts/test/chat_stage3_staff.test.cjs scripts/test/chat_admin_stream.test.cjs
+  browser-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PAWPAL_BROWSER_CHANNEL: chromium
+      PAWPAL_CHAT_SCREENSHOTS: artifacts/chatbot-ci
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:chat:browser
+      - run: npm run test:chat:browser -- --state-v2
+      - run: node scripts/test/chat_admin_staff_browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chatbot-browser-evidence
+          path: artifacts/chatbot-ci
   live-model:
     if: github.event_name == 'workflow_dispatch' && inputs.live_model
     runs-on: ubuntu-latest
@@ -67,8 +112,15 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PAWPAL_LIVE_EVALUATION_STRICT: '1'
+      - run: npm run test:chat:live-model -- --member
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PAWPAL_LIVE_EVALUATION_STRICT: '1'
+          PAWPAL_LIVE_EVALUATION_DELAY_MS: '5000'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: chatbot-live-evaluation
-          path: artifacts/chatbot-plan-completion/live-holdout-replay.json
+          path: |
+            artifacts/chatbot-plan-completion/live-holdout-replay.json
+            artifacts/chatbot-plan-completion/live-member.json

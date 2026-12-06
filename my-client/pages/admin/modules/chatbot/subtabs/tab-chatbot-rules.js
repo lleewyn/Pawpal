@@ -739,9 +739,13 @@
 
         const totalPages = Math.max(1, Math.ceil(pageMeta.chatbot_scenario_matrix.total / RULES_PAGE_SIZE));
         const pageItems = rulesMatrixData;
+        const access=window.PawpalAdminAccess;
+        const mayEdit=Boolean(access?.isAdmin()&&['chatbot_scenario_matrix.read','chatbot_scenario_matrix.write','audit_log.write']
+            .every(permission=>access.state.user?.permissions?.includes(permission)));
+        document.getElementById('matrixActionsColumn').hidden=!mayEdit;
 
         if (pageItems.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 32px; color: var(--text-muted);">Không tìm thấy kịch bản kiểm thử phù hợp</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="${mayEdit?6:5}" style="text-align: center; padding: 32px; color: var(--text-muted);">Không tìm thấy kịch bản kiểm thử phù hợp</td></tr>`;
             renderPaginationControls('matrixPaginationWrap', 1, 1, () => {});
             return;
         }
@@ -749,7 +753,8 @@
         tbody.innerHTML = pageItems.map(item => {
             const statusBadge = item.benchmark_status === 'passed'
                 ? `<span class="admin-badge badge-active">Đạt chuẩn</span>`
-                : `<span class="admin-badge badge-danger">Chưa đạt</span>`;
+                : item.benchmark_status==='failed'?'<span class="admin-badge badge-danger">Chưa đạt</span>':
+                    '<span class="admin-badge badge-neutral">Chưa kiểm tra</span>';
 
             const sentimentLabels = {
                 1: 'Cấp 1: Hài lòng',
@@ -773,9 +778,46 @@
                         <span class="admin-badge ${item.expected_handover ? 'badge-neutral' : ''}">${item.expected_handover ? 'Bàn giao' : 'Tự động'}</span>
                     </td>
                     <td style="text-align: center;">${statusBadge}</td>
+                    ${mayEdit?'<td><button type="button" class="admin-btn admin-btn-secondary" data-edit-expectation>Sửa kỳ vọng</button></td>':''}
                 </tr>
             `;
         }).join('');
+        tbody.querySelectorAll('[data-edit-expectation]').forEach((edit,index)=>{
+            const item=pageItems[index];
+            edit.onclick=()=>{
+                const cells=edit.closest('tr').cells;
+                const sentiment=document.createElement('select'),handover=document.createElement('select');
+                for(const [select,label,choices,selected] of [
+                    [sentiment,'Cấp cảm xúc kỳ vọng',[1,2,3,4,5,6].map(level=>[String(level),'Cấp '+level]),String(item.expected_sentiment)],
+                    [handover,'Bàn giao kỳ vọng',[['true','Bàn giao'],['false','Tự động']],String(item.expected_handover)]
+                ]){
+                    select.className='admin-select';
+                    select.setAttribute('aria-label',label);
+                    choices.forEach(([value,text])=>select.add(new Option(text,value)));
+                    select.value=selected;
+                }
+                const save=document.createElement('button'),cancel=document.createElement('button');
+                for(const [button,label] of [[save,'Lưu'],[cancel,'Hủy']]){
+                    button.type='button';button.className='admin-btn admin-btn-secondary';button.textContent=label;
+                }
+                cells[2].replaceChildren(sentiment);cells[3].replaceChildren(handover);cells[5].replaceChildren(save,cancel);
+                sentiment.focus();
+                cancel.onclick=()=>renderMatrixTable();
+                save.onclick=async()=>{
+                    save.disabled=cancel.disabled=true;
+                    try{
+                        const {error}=await supabase.rpc('save_chat_benchmark_expectation',{
+                            p_id:item.id,p_expected:item,p_sentiment:Number(sentiment.value),p_handover:handover.value==='true'
+                        });
+                        if(error)throw error;
+                        await loadAllRulesDataFromSupabase({tables:['chatbot_scenario_matrix'],force:true});
+                        PawpalChatbot.showToast?.('Đã lưu kỳ vọng kiểm thử.','success');
+                    }catch(error){
+                        PawpalChatbot.showToast?.(error.code==='PT409'?'Kịch bản đã thay đổi. Tải lại trước khi sửa.':'Chưa lưu được kỳ vọng kiểm thử.','error');
+                    }finally{save.disabled=cancel.disabled=false;}
+                };
+            };
+        });
 
         renderPaginationControls('matrixPaginationWrap', matrixPage, totalPages, (newPage) => {
             matrixPage = newPage;

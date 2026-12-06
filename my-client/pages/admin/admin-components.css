@@ -457,6 +457,7 @@ body.admin-body .admin-ui-standard.admin-ui-customer-reference :is(.admin-btn,.a
 .staff-copilot-layout { display:grid; grid-template-columns:250px minmax(0,1fr); gap:20px; width:100%; align-items:start; }
 .staff-copilot-side,.staff-copilot-main { min-width:0; }
 .staff-copilot-layout [hidden] { display:none !important; }
+.staff-copilot-context { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; }
 .staff-workspace .staff-copilot-side .workspace-pager button.active { opacity:1; background:#236B48; color:#fff; }
 .staff-copilot-layout .admin-card { padding:22px; }
 .staff-copilot-layout .workspace-toolbar { margin-bottom:14px; gap:10px; }

@@ -22,10 +22,16 @@
     const chatMediaDrafts=new Map();
     const clearChatMedia=()=>{chatMediaTurn++;chatMediaGallery?.clear();for(const state of chatMediaDrafts.values())state.editor.clear();chatMediaDrafts.clear();};
     let chatMediaOwner=window.PawpalAdminAccess?.state?.user?.id;
-    window.addEventListener('pawpal:access-verified',()=>{const owner=window.PawpalAdminAccess?.state?.user?.id;if(owner!==chatMediaOwner){clearChatMedia();chatMediaOwner=owner;}});
+    let rawViewVersion=0;
+    window.addEventListener('pawpal:access-verified',()=>{
+        const owner=window.PawpalAdminAccess?.state?.user?.id;
+        if(owner!==chatMediaOwner||!hasRawContentPermission())clearRawMessages(true);
+        if(owner!==chatMediaOwner){clearChatMedia();chatMediaOwner=owner;}
+    });
+    window.addEventListener('pawpal:access-invalidated',()=>clearRawMessages(true));
     window.addEventListener('beforeunload',clearChatMedia,{once:true});
     const mediaModuleRoot=document.querySelector('.chatbot-module-wrapper');
-    if(mediaModuleRoot){const observer=new MutationObserver(()=>{if(!mediaModuleRoot.isConnected){clearChatMedia();observer.disconnect();}});observer.observe(document.body,{childList:true,subtree:true});}
+    if(mediaModuleRoot){const observer=new MutationObserver(()=>{if(!mediaModuleRoot.isConnected){clearChatMedia();clearRawMessages();observer.disconnect();}});observer.observe(document.body,{childList:true,subtree:true});}
     const chatMediaHeaders=async()=>{const {data,error}=await supabase.auth.getSession();if(error||!data.session)throw Error('Vui lòng đăng nhập lại.');return {Authorization:'Bearer '+data.session.access_token};};
     async function getChatMediaDraft(conversation){
         chatMediaModule ||= await import('/scripts/shared/chat-media.mjs');
@@ -134,34 +140,49 @@
     }
 
     function hasRawContentPermission() {
-        try {
-            const adminUser = JSON.parse(localStorage.getItem('pawpal_admin_user') || sessionStorage.getItem('pawpal_admin_user') || '{}');
-            const role = (adminUser.system_role || adminUser.role || '').toUpperCase();
-            if (role === 'ADMIN' || role === 'CSKH_LEAD') return true;
-            const perms = Array.isArray(adminUser.permissions) ? adminUser.permissions : [];
-            return perms.includes('chat.raw.read') || perms.includes('all');
-        } catch (e) {
-            return false;
+        const access=window.PawpalAdminAccess;
+        const permissions=access?.state?.user?.permissions;
+        return Boolean(access?.isAdmin()&&permissions?.includes('chat_message.read')&&permissions.includes('audit_log.write'));
+    }
+
+    function clearRawMessages(refresh=false) {
+        rawViewVersion++;
+        const state=PawpalChatbot.state;
+        const all=new Set([...(state?.liveConversations||[]),state?.currentConversation]);
+        let changed=false;
+        for(const conversation of all){
+            for(const message of conversation?.messages||[]){
+                if(Object.hasOwn(message,'unlockedRawContent')){
+                    delete message.unlockedRawContent;
+                    message.activeMaskLevel='words';
+                    changed=true;
+                }
+            }
         }
+        if(refresh&&changed)renderCurrentChat();
     }
 
     async function requestUnlockRawMessage(targetMsg) {
-        if (!targetMsg || !targetMsg.id) return;
+        const current=()=>PawpalChatbot.state?.currentConversation;
+        const conversation=current();
+        const version=rawViewVersion;
+        const stillOpen=()=>rawViewVersion===version&&current()===conversation&&
+            conversation?.messages?.includes(targetMsg)&&hasRawContentPermission();
+        if (!targetMsg?.id||!stillOpen()) return;
         try {
             const {data:raw,error}=await supabase.rpc('read_admin_chat_raw_bounded',{p_message_id:targetMsg.id});
+            if(!stillOpen())return;
             const errors={'42501':'Bạn chưa có quyền xem nguyên văn.','PT429':'Đang đủ lượt tra cứu. Vui lòng chờ rồi thử lại.','54000':'Nguyên văn vượt giới hạn dung lượng cho một lượt đọc.','57014':'Tra cứu quá thời gian cho phép. Hãy thử lại.'};
-            const data={raw_content:raw,error:error?(errors[error.code]||'Chưa tải được nguyên văn.'):null};const res={ok:!error};data.ok=!error;
-            if (res.ok && data.ok) {
-                targetMsg.unlockedRawContent = data.raw_content;
+            if (!error) {
+                targetMsg.unlockedRawContent = raw;
                 targetMsg.activeMaskLevel = 'raw';
                 renderCurrentChat();
-                PawpalChatbot.showToast?.('Đã mở xem nguyên văn. Nhật ký kiểm toán đã được ghi nhận an toàn.', 'info');
+                PawpalChatbot.showToast?.('Đã ghi nhật ký xem nguyên văn.', 'info');
             } else {
-                PawpalChatbot.showToast?.(data.error || 'Không thể xem nguyên văn.', 'error');
+                PawpalChatbot.showToast?.(errors[error.code]||'Chưa tải được nguyên văn.', 'error');
             }
         } catch (e) {
-            console.error('Lỗi khi mở raw message:', e);
-            PawpalChatbot.showToast?.('Lỗi kết nối máy chủ khi mở nguyên văn.', 'error');
+            if(stillOpen())PawpalChatbot.showToast?.('Lỗi kết nối khi mở nguyên văn.', 'error');
         }
     }
 
@@ -462,12 +483,7 @@
             `;
 
             item.addEventListener('click', () => {
-                // Xóa bỏ sạch sẽ các raw content đã mở trước đó khỏi bộ nhớ (G2-05)
-                if (PawpalChatbot.state?.liveConversations) {
-                    PawpalChatbot.state.liveConversations.forEach(c => {
-                        c.messages?.forEach(m => { delete m.unlockedRawContent; });
-                    });
-                }
+                clearRawMessages();
                 PawpalChatbot.state.currentConversation = conv;
                 sessionStorage.setItem('pawpal_admin_chatbot_conv_id', conv.id);
                 renderConversationsList();
@@ -763,7 +779,7 @@
                                 contentHtml = `<span class="toxic-text-words">${highlighted}</span> <button type="button" class="btn-unlock-raw-inline" data-msg-id="${msg.id || ''}" style="margin-left: 8px; padding: 2px 8px; border-radius: var(--admin-radius); background: #236B48; color: #fff; border: none; font-size: 11px; cursor: pointer;">Mở xem nguyên văn</button>`;
                             }
                         } else {
-                            contentHtml = `<span class="toxic-text-full">[Bạn không có quyền chat.raw.read để xem nguyên văn nội dung này]</span>`;
+                            contentHtml = `<span class="toxic-text-words">${escapeHtml(msg.maskedWordsText || msg.text || '***')}</span>`;
                         }
                     }
 
@@ -782,7 +798,7 @@
                                 <div class="toxic-dots-dropdown">
                                     <button type="button" class="toxic-dots-item ${level === 'full' ? 'active' : ''}" data-level="full">Che toàn bộ</button>
                                     <button type="button" class="toxic-dots-item ${level === 'words' ? 'active' : ''}" data-level="words">Che từ nhạy cảm</button>
-                                    <button type="button" class="toxic-dots-item ${level === 'raw' ? 'active' : ''}" data-level="raw">Hiện gốc</button>
+                                    ${hasRawContentPermission()?'<button type="button" class="toxic-dots-item" data-level="raw">Xem nguyên văn</button>':''}
                                 </div>
                             </div>
                         </div>
@@ -834,12 +850,7 @@
 
                         if (targetLevel === 'raw') {
                             if (!hasRawContentPermission()) {
-                                PawpalChatbot.showToast?.('Bạn không có quyền chat.raw.read để xem nguyên văn nội dung này.', 'warning');
-                                return;
-                            }
-                            if (targetMsg.unlockedRawContent) {
-                                targetMsg.activeMaskLevel = 'raw';
-                                renderCurrentChat();
+                                PawpalChatbot.showToast?.('Bạn chưa có quyền xem nguyên văn.', 'warning');
                                 return;
                             }
                             if (typeof PawpalChatbot.showChatbotConfirmModal === 'function') {
@@ -859,6 +870,8 @@
                         }
 
                         targetMsg.activeMaskLevel = targetLevel;
+                        delete targetMsg.unlockedRawContent;
+                        rawViewVersion++;
                         renderCurrentChat();
                     });
                 });
@@ -1495,6 +1508,7 @@
         init: initLiveChatSubtab,
         renderConversationsList,
         renderCurrentChat,
+        clearRawMessages,
         renderCustomerInfoPanel,
         handleIncomingMessage
     });

@@ -45,6 +45,13 @@ function noncurrentHealthReply(signals) {
     return null;
 }
 
+function unclearHealthReply(question) {
+    const q=fold(question);
+    if(!/\b(?:be|cun|meo|thu cung|cho nha)\b[^.!?;]{0,55}\b(?:bieu hien (?:la|bat thuong)|co gi do bat thuong|khong duoc khoe)\b/.test(q)||
+        /\b(?:neu|gia su|khong co bieu hien|be cua nguoi khac|nha hang xom)\b/.test(q))return null;
+    return 'Bé đang có biểu hiện gì và bắt đầu từ lúc nào? Bạn nên trao đổi với bác sĩ thú y để được hướng dẫn. Nếu bé khó thở, co giật hoặc không tỉnh, hãy liên hệ ngay cơ sở cấp cứu thú y. Đừng chờ trả lời trong chat.';
+}
+
 function parseRiskCandidate(value, question) {
     if (typeof value !== 'string' || value.length > 1100) return null;
     let result;
@@ -84,4 +91,4 @@ async function clarifyHealth(question, generateReply) {
     return prompt + ' ' + emergencyIfPresent;
 }
 
-module.exports = { schema, instruction, needsHealthClarification, noncurrentHealthReply, parseRiskCandidate, clarifyHealth };
+module.exports = { schema, instruction, needsHealthClarification, noncurrentHealthReply, unclearHealthReply, parseRiskCandidate, clarifyHealth };

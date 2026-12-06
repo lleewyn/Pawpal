@@ -1,4 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
+const {createHandler}=require('../../api/admin-chat.js'),{randomUUID}=require('node:crypto');
 const {answer}=require('../../my-server/scripts/api/admin_copilot.js');
 const {createReadBudget,prepare,definitions}=require('../../my-server/scripts/api/chat_read_tools.js');
 const lease='11111111-1111-4111-8111-111111111111',now=new Date('2026-10-29T03:00:00Z');
@@ -51,9 +52,8 @@ test('fallback reuses facts within the three-source budget after reading private
 });
 
 test('API saves deterministic fallback once and releases lease; persistence failure remains an error',async()=>{
- const {createHandler}=require('../../api/admin-chat.js'),{randomUUID}=require('node:crypto');
  for(const saveError of [false,true]){
-  const events=[],staffId=randomUUID();let saved;
+  const events=[],staffId=randomUUID(),userId=randomUUID();let saved;
   const caller={rpc:async(name,args)=>{
    if(name==='acquire_admin_chat_read'){events.push('acquire');return {data:lease};}
    if(name==='release_admin_chat_read'){events.push('release');return {data:null};}
@@ -64,7 +64,7 @@ test('API saves deterministic fallback once and releases lease; persistence fail
    assert.equal(name,'save_admin_copilot_exchange');events.push('save');saved=args.p_answer;
    return saveError?{error:{code:'58000'}}:{data:args.p_answer};
   }};
-  const handler=createHandler({verify:async()=>({authorized:true,staff:{id:staffId,permissions:[...permissions,'admin_copilot_history.read','admin_copilot_history.write']},user:{id:randomUUID()},caller}),serviceClient:service,generateReply:async()=>{events.push('model');throw Error('ai_key_pool_exhausted');}});
+  const handler=createHandler({verify:async()=>({authorized:true,staff:{system_role:'ADMIN',id:staffId,permissions:[...permissions,'admin_copilot_history.read','admin_copilot_history.write']},user:{id:userId},caller}),serviceClient:service,generateReply:async()=>{events.push('model');throw Error('ai_key_pool_exhausted');}});
   const res={statusCode:200,setHeader(){},status(n){this.statusCode=n;return this;},json(data){this.data=data;return this;}};
   await handler({method:'POST',headers:{},body:{sessionId:randomUUID(),requestId:randomUUID(),question:'Soạn tin về đơn hàng: ORD-001'}},res);
   assert.deepEqual(events,['acquire','history.context','order.lookup','model','save','release']);
@@ -72,4 +72,24 @@ test('API saves deterministic fallback once and releases lease; persistence fail
   if(saveError){assert.equal(res.statusCode,503);assert.equal(res.data.ok,false);}
   else{assert.equal(res.data.ok,true);assert.equal(res.data.reply,saved);assert.equal(res.data.resource_usage.calls,2);}
  }
+});
+
+test('Admin permissions revoked during generation prevent returning or persisting a draft',async()=>{
+ const staffId=randomUUID(),userId=randomUUID();
+ let revoked=false,saved=false;
+ const caller={rpc:async(_name,args)=>({data:args.p_tool==='history.context'?[]:facts})};
+ const service={from(){const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:null})};return q;},
+  rpc:async()=>{saved=true;return {data:'unexpected'};}};
+ const handler=createHandler({
+  verify:async()=>({authorized:true,staff:{id:staffId,system_role:'ADMIN',
+   permissions:revoked?['admin_copilot_history.read','admin_copilot_history.write']:[...permissions,'admin_copilot_history.read','admin_copilot_history.write']},
+   user:{id:userId},caller}),
+  readAdmission:{acquire:async()=>lease,release:async()=>{}},serviceClient:service,
+  generateReply:async()=>{revoked=true;return 'Bản nháp quyền cũ';}
+ });
+ const res={statusCode:200,setHeader(){},status(n){this.statusCode=n;return this;},json(data){this.data=data;return this;}};
+ await handler({method:'POST',headers:{},body:{sessionId:randomUUID(),requestId:randomUUID(),question:'Soạn tin về đơn hàng: ORD-001'}},res);
+ assert.equal(res.statusCode,409);
+ assert.equal(saved,false);
+ assert.doesNotMatch(JSON.stringify(res.data),/Bản nháp quyền cũ/);
 });

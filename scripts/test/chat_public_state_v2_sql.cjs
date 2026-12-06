@@ -8,10 +8,12 @@ const { PGlite } = require(process.env.PAWPAL_PGLITE_MODULE || '@electric-sql/pg
 async function main() {
     const db = new PGlite();
     const migration = 'my-server/scripts/database/v1/303_public_chat_state_v2';
+    const waitingMigration = 'my-server/scripts/database/v1/304_public_chat_waiting_reply';
+    const issuesMigration = 'my-server/scripts/database/v1/306_public_chat_numbered_issues';
     try {
         await db.exec([
             'CREATE SCHEMA pawpal_private; CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;',
-            "CREATE TABLE public.chat_conversation(id uuid PRIMARY KEY,customer_id uuid,guest_session_id uuid,status text DEFAULT 'bot_handling',updated_at timestamptz DEFAULT clock_timestamp());",
+            "CREATE TABLE public.chat_conversation(id uuid PRIMARY KEY,customer_id uuid,guest_session_id uuid,status text DEFAULT 'bot_handling',updated_at timestamptz DEFAULT clock_timestamp(),sla_deadline timestamptz DEFAULT clock_timestamp()+interval '5 minutes');",
             'CREATE TABLE public.chat_message(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),conversation_id uuid REFERENCES chat_conversation(id),sender_type text,content text,is_toxic boolean,sentiment_score integer,metadata jsonb,created_at timestamptz);',
             'CREATE FUNCTION pawpal_private.chat_media_access(uuid,text,uuid,boolean) RETURNS boolean LANGUAGE sql AS $$ SELECT EXISTS(SELECT 1 FROM public.chat_conversation WHERE id=$3 AND ((customer_id IS NOT NULL AND customer_id=$1) OR (customer_id IS NULL AND guest_session_id::text=$2))); $$;',
             "CREATE FUNCTION public.read_public_chat_seed_with_context(uuid,uuid,text) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{\"recent_questions\":[]}'::jsonb; $$;",
@@ -24,6 +26,8 @@ async function main() {
             'CREATE FUNCTION public.set_public_chat_mode(uuid,text) RETURNS void LANGUAGE sql AS $$ UPDATE public.chat_conversation SET status=$2,updated_at=clock_timestamp() WHERE id=$1 AND status<>$2; $$;'
         ].join('\n'));
         await db.exec(await readFile(migration + '.sql', 'utf8'));
+        await db.exec(await readFile(waitingMigration + '.sql', 'utf8'));
+        await db.exec(await readFile(issuesMigration + '.sql', 'utf8'));
         await db.exec([
             'ALTER TABLE public.chat_message ADD COLUMN sender_account_id uuid;',
             'CREATE TABLE public.staff(full_name text,auth_user_id uuid);',
@@ -78,14 +82,43 @@ async function main() {
         const summaries=(await db.query("SELECT content FROM chat_message WHERE metadata->>'type'='public_issue_summary'")).rows;
         assert.equal(summaries.length,1);
         assert.match(summaries[0].content,/sức khỏe khẩn cấp, thanh toán/);
+        const twoIssues={...state,issues:{'billing_dispute:1':state.issues.billing_dispute,'billing_dispute:2':state.issues.billing_dispute}};
+        await db.query('SELECT pawpal_private.validate_public_chat_state_v2($1)',[JSON.stringify(twoIssues)]);
+        assert.equal((await db.query('SELECT pawpal_private.public_chat_issue_labels($1) AS summary',[JSON.stringify(twoIssues)])).rows[0].summary,'thanh toán (2)');
+        const offered={...state,offers:{at:Date.now(),serviceIds:[randomUUID(),randomUUID()]}};
+        await db.query('SELECT pawpal_private.validate_public_chat_state_v2($1)',[JSON.stringify(offered)]);
+        await assert.rejects(db.query('SELECT pawpal_private.validate_public_chat_state_v2($1)',
+            [JSON.stringify({...offered,offers:{...offered.offers,serviceIds:[randomUUID(),'not a public service ID']}})]),{code:'22023'});
+        const queuedRequest=randomUUID();
+        const beforeReply=(await db.query('SELECT updated_at::text AS at,sla_deadline::text AS deadline FROM chat_conversation WHERE id=$1',[chat])).rows[0];
+        const queuedSend=(id,actor=owner,version=2,at=beforeReply.at)=>db.query(
+            "SELECT post_public_chat_waiting_reply($1,$2,$3,$4,null,'Phản ánh','Phản ánh',false,2,'Hướng dẫn gửi phản ánh.',false,true,'{}',$5,$6)",
+            [id,chat,at,actor,JSON.stringify(state),version]);
+        await assert.rejects(queuedSend(randomUUID(),other),{code:'42501'});
+        await queuedSend(queuedRequest);
+        await queuedSend(queuedRequest);
+        const afterReply=(await db.query('SELECT updated_at::text AS at,status,sla_deadline::text AS deadline FROM chat_conversation WHERE id=$1',[chat])).rows[0];
+        assert.equal(afterReply.status,'waiting_agent');
+        assert.equal(afterReply.deadline,beforeReply.deadline);
+        await queuedSend(randomUUID(),owner,0,afterReply.at);
+        assert.equal((await db.query("SELECT count(*)::int AS count FROM chat_message WHERE metadata->>'request_id'=$1",[queuedRequest])).rows[0].count,1);
+        assert.equal((await db.query("SELECT count(*)::int AS count FROM chat_message WHERE metadata->>'type'='public_issue_summary'")).rows[0].count,1);
+        const claimed=(await db.query("UPDATE chat_conversation SET status='agent_handling',updated_at=clock_timestamp() WHERE id=$1 RETURNING updated_at::text AS at",[chat])).rows[0];
+        await assert.rejects(queuedSend(randomUUID(),owner,2,claimed.at),{code:'PT409'});
+        await queuedSend(queuedRequest);
         await db.query("UPDATE pawpal_private.public_chat_state_v2 SET expires_at=now()-interval '1 second' WHERE conversation_id=$1",[chat]);
         assert.equal((await seed(owner)).state_v2,null);
         await db.exec('SET ROLE authenticated');
         await assert.rejects(seed(owner),{code:'42501'});
+        await assert.rejects(queuedSend(randomUUID()),{code:'42501'});
         await db.exec('RESET ROLE');
+        await db.exec(await readFile(issuesMigration + '.rollback.sql','utf8'));
+        await assert.rejects(db.query('SELECT pawpal_private.validate_public_chat_state_v2($1)',[JSON.stringify(twoIssues)]),{code:'22023'});
+        await db.exec(await readFile(waitingMigration + '.rollback.sql','utf8'));
+        await assert.rejects(queuedSend(randomUUID()),{code:'42883'});
         await db.exec(await readFile(migration + '.rollback.sql','utf8'));
         assert.equal((await db.query("SELECT count(*)::int AS count FROM chat_message WHERE metadata->>'type'='public_safety_notice'")).rows[0].count,1);
-        console.log('PASS PostgreSQL state v2: isolation, invalid writes roll back, stale turn, safety replay, handoff summary, expiry and migration rollback.');
+        console.log('PASS PostgreSQL state v2 and waiting replies: ownership, replay, staff takeover, retained queue, expiry and migration rollback.');
     } finally {
         await db.close();
     }

@@ -883,6 +883,7 @@ rowActions:{chat_queue:{enabled:()=>PawpalAdminAccess.state.user.permissions.inc
     function switchSubtab(tabId) {
         if (sessionStorage.getItem('pawpal_admin_active_module') !== 'Chatbot') return;
         if (!VALID_CHATBOT_TABS.includes(tabId)) return;
+        if(tabId!=='tab-live-support')PawpalChatbot.subtabs.live?.clearRawMessages?.(true);
 
         document.querySelectorAll('.chatbot-module-wrapper .subtab-content').forEach(sec => {
             sec.classList.remove('active');

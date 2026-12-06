@@ -19,6 +19,19 @@
 
 ## Tiến độ mới nhất
 
+- **Tách chat mới khỏi hội thoại cũ.** Nút Đoạn chat mới hoạt động cả
+  khi tin trước còn đang gửi. Phản hồi đến muộn của phiên cũ không cập
+  nhật phiên mới. Kiểm thử Chrome xác nhận hội thoại cũ vẫn chờ nhân
+  viên, hội thoại mới dùng mã riêng và ở chế độ hỗ trợ tự động sau khi
+  tải lại. [Ảnh kiểm thử](artifacts/chatbot-waiting-reply/04-chat-moi-doc-lap.png).
+- **Trả lời trong lúc chờ nhân viên.** Trợ lý tiếp tục hỗ trợ khách đang
+  trong hàng chờ, gồm câu phản ánh “hôm nay tôi có trải nghiệm không tốt
+  ở tiệm”. Tin nhắn và câu trả lời được lưu cùng giao dịch. Khi nhân viên
+  tiếp nhận, câu trả lời tự động dừng. Đã kiểm tra tải lại trên Chrome,
+  gửi lại cùng mã, quyền truy cập và rollback trên PostgreSQL nhúng.
+  Triển khai migration 304 trước khi đưa bản sửa lên môi trường vận hành.
+  [Ảnh kiểm thử](artifacts/chatbot-waiting-reply/03-tra-loi-trong-hang-cho.png) ·
+  [Migration 304](my-server/scripts/database/v1/304_public_chat_waiting_reply.sql).
 - **Nhận diện ý định.** Đã mở rộng các luồng tra giờ mở cửa, địa chỉ,
   ưu đãi, giao hàng, đổi trả và hướng dẫn đổi hoặc hủy lịch. Chatbot
   có thể trả lời hai yêu cầu công khai rõ ràng hoặc hai yêu cầu tra
@@ -44,7 +57,7 @@
   và hai luồng đọc lịch sử có phân trang. Khi tải lại, khách vẫn thấy
   cùng nội dung nhân viên nhìn thấy. [Ảnh phía khách sau khi tải lại](artifacts/chatbot-plan-completion/01-canh-bao-khach-sau-tai-lai.png) ·
   [Ảnh phía nhân viên](artifacts/chatbot-plan-completion/02-canh-bao-nhan-vien.png).
-- **Kiểm thử cục bộ.** Đạt 137 ca hồi quy, benchmark 58 câu và bài
+- **Kiểm thử cục bộ.** Đạt 139 ca hồi quy, benchmark 58 câu và bài
   kiểm thử PostgreSQL nhúng cho migration 303, bao gồm rollback và
   hai luồng đọc lịch sử. Chrome đạt bộ hồi quy 9 ảnh và kiểm tra riêng
   hai giao diện cảnh báo. Hai ảnh cảnh báo đã được mở xem lại. Phần

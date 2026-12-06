@@ -118,7 +118,10 @@ function testService(sources, savedEvents = []) {
                 chat.updated_at = new Date(Math.max(Date.now(), Date.parse(chat.updated_at) + 1)).toISOString();
                 return { data: true };
             }
-            assert.equal(name, stateV2 ? 'post_public_chat_message_v2' : 'post_public_chat_message_media');
+            if(name==='post_public_chat_waiting_reply'){
+                assert.equal(chat.status,'waiting_agent');
+                assert.equal(args.p_state_version,stateV2?2:0);
+            }else assert.equal(name, stateV2 ? 'post_public_chat_message_v2' : 'post_public_chat_message_media');
             const at = Math.max(Date.now(), Date.parse(chat.updated_at) + 1);
             const userAt = new Date(at).toISOString(), replyAt = new Date(at + 1).toISOString();
             chat.messages.unshift({ id: args.p_id, sender_type: chat.customer_id ? 'customer' : 'guest', content: args.p_content, created_at: userAt });
@@ -245,12 +248,76 @@ async function main() {
             assert.doesNotMatch(JSON.stringify(metrics),/khó thở|requestId|conversationId|customerId/);
             await writeFile(path.join(output,'telemetry-fixture.jsonl'),metrics.map(row=>JSON.stringify(row)).join('\n')+'\n');
             await member.locator('#fabChatPanel').screenshot({path:path.join(output,'01-canh-bao-khach-sau-tai-lai.png'),animations:'disabled'});
+            const complaint='hôm nay tôi có trải nghiệm không tốt ở tiệm';
+            await send(member,complaint,/mô tả sự việc/i);
+            await member.waitForFunction(()=>!document.getElementById('fabChatSend').disabled);
+            assert.equal(await member.locator('#fabChatStatus').innerText(),'Đang chờ nhân viên');
+            await member.reload({waitUntil:'domcontentloaded'});
+            await member.locator('#fabAiBtn').click();
+            const waitingReply=member.locator('.fab-chat-bubble--bot').filter({hasText:'mô tả sự việc'});
+            await waitingReply.waitFor();
+            assert.equal(await waitingReply.count(),1);
+            await member.locator('#fabChatPanel').screenshot({path:path.join(output,'03-tra-loi-trong-hang-cho.png'),animations:'disabled'});
+
+            const activeKey='pawpal_chat_active_browser-member';
+            const queuedId=await member.evaluate(key=>sessionStorage.getItem(key),activeKey);
+            assert.ok(queuedId);
+            let releaseOldSend, oldSendReachedGateway;
+            const oldSendHeld=new Promise(resolve=>{releaseOldSend=resolve;});
+            const oldSendSaved=new Promise(resolve=>{oldSendReachedGateway=resolve;});
+            await member.route('**/api/admin-chat',async route=>{
+                const body=route.request().postDataJSON();
+                if(body.action!=='public_send'||body.conversationId!==queuedId)return route.continue();
+                const response=await route.fetch();
+                oldSendReachedGateway();
+                await oldSendHeld;
+                await route.fulfill({response}).catch(()=>{});
+            });
+            await member.locator('#fabChatInput').fill('Cảm ơn PawPal');
+            await member.locator('#fabChatSend').click();
+            await oldSendSaved;
+            try{
+                await member.locator('#fabChatNewBtn').click();
+                assert.equal(await member.locator('#fabChatStatus').innerText(),'Hỗ trợ tự động');
+                assert.equal(await member.evaluate(key=>sessionStorage.getItem(key),activeKey),null);
+                await send(member,complaint,/mô tả sự việc/i);
+                const newId=await member.evaluate(key=>sessionStorage.getItem(key),activeKey);
+                assert.ok(newId&&newId!==queuedId);
+                assert.equal(await member.locator('.fab-chat-safety-notice--urgent').count(),0);
+                assert.equal(await member.locator('#fabChatStatus').innerText(),'Hỗ trợ tự động');
+            }finally{releaseOldSend();}
+            await member.reload({waitUntil:'domcontentloaded'});
+            await member.locator('#fabAiBtn').click();
+            await waitingReply.waitFor();
+            assert.equal(await member.locator('#fabChatStatus').innerText(),'Hỗ trợ tự động');
+            assert.equal(await member.locator('.fab-chat-safety-notice--urgent').count(),0);
+            const oldConversation=await member.request.post(origin+'/api/admin-chat',{
+                headers:{Authorization:`Bearer ${testToken}`},
+                data:{action:'public_read',conversationId:queuedId}
+            });
+            assert.equal(oldConversation.ok(),true);
+            assert.equal((await oldConversation.json()).status,'waiting_agent');
+            await member.locator('#fabChatPanel').screenshot({path:path.join(output,'04-chat-moi-doc-lap.png'),animations:'disabled'});
+            const guest=await openChat({mobile:true});
+            const unclear=await send(guest,'Mèo nhà mình có biểu hiện lạ, giờ mới thấy.',/Bé đang có biểu hiện gì.*bác sĩ thú y/i);
+            assert.match(await unclear.innerText(),/Lưu ý sức khỏe/);
+            await guest.locator('#fabChatPanel').screenshot({path:path.join(output,'05-khach-dau-hieu-chua-ro.png'),animations:'disabled'});
+            await guest.context().close();
 
             const admin=await browser.newPage({viewport:{width:1100,height:760}});
             await admin.goto(origin);
             await admin.setContent('<body class="admin-body"><link rel="stylesheet" href="/pages/admin/admin.css"><link rel="stylesheet" href="/pages/admin/modules/chatbot/chatbot.css"><main class="admin-card" style="max-width:760px;margin:24px;padding:20px"><h1 id="currentChatCustomerName"></h1><span id="currentChatSentimentBadge"></span><p id="composerModeStatus"></p><div id="chatMessagesTimeline"></div></main></body>');
             await admin.evaluate(id=>{
-                window.getSupabaseClient=()=>null;
+                window.rawCalls=0;
+                window.canReadRaw=false;
+                const channel={on:()=>channel,subscribe:()=>channel};
+                window.getSupabaseClient=()=>({channel:()=>channel,removeChannel:()=>{},rpc:async name=>{
+                    if(name!=='read_admin_chat_raw_bounded')throw Error(name);
+                    window.rawCalls++;
+                    return {data:'Nguyên văn tổng hợp từ kiểm thử'};
+                }});
+                window.PawpalAdminAccess={state:{user:{id:'test-actor',permissions:['chat_message.read','audit_log.write']}},isAdmin:()=>window.canReadRaw};
+                localStorage.setItem('pawpal_admin_user','{"system_role":"ADMIN"}');
                 window.PawpalChatbot={state:{liveLoaded:true,currentConversation:{id,customerName:'Hội thoại kiểm thử',status:'waiting_agent',sentimentLevel:6,messages:[]}}};
             },events[0].conversation_id);
             await admin.addScriptTag({url:'/pages/admin/modules/chatbot/subtabs/tab-chatbot-live.js'});
@@ -260,7 +327,24 @@ async function main() {
             assert.match(await adminNotice.locator('time').innerText(),/\d{1,2}:\d{2}/);
             assert.match(await admin.locator('#currentChatSentimentBadge').innerText(),/Có cảnh báo an toàn/);
             await admin.locator('main').screenshot({path:path.join(output,'02-canh-bao-nhan-vien.png'),animations:'disabled'});
-            console.log('PASS real customer/admin renderers share one persistent safety notice after reload; controlled gateway storage only.');
+            await admin.evaluate(()=>{
+                PawpalChatbot.state.currentConversation.messages.push({id:'fixture-message',sender:'user',isToxic:true,text:'Nội dung *** đã che',time:'10:00'});
+                PawpalChatbot.subtabs.live.renderCurrentChat();
+            });
+            assert.equal(await admin.locator('[data-level="raw"]').count(),0);
+            assert.equal(await admin.evaluate(()=>window.rawCalls),0);
+            await admin.evaluate(()=>{window.canReadRaw=true;PawpalChatbot.subtabs.live.renderCurrentChat();});
+            await admin.locator('.btn-toxic-dots').click();
+            await admin.getByRole('button',{name:'Xem nguyên văn',exact:true}).click();
+            await admin.locator('.toxic-text-raw').getByText('Nguyên văn tổng hợp từ kiểm thử',{exact:true}).waitFor();
+            assert.equal(await admin.evaluate(()=>window.rawCalls),1);
+            await admin.evaluate(()=>{
+                window.canReadRaw=false;
+                window.dispatchEvent(new CustomEvent('pawpal:access-verified'));
+            });
+            assert.equal(await admin.locator('.toxic-text-raw').count(),0);
+            assert.equal(await admin.evaluate(()=>PawpalChatbot.state.currentConversation.messages.some(item=>Object.hasOwn(item,'unlockedRawContent'))),false);
+            console.log('PASS persistent safety notice, reply while queued, and a separate new chat during an old send; controlled gateway storage only.');
             return;
         }
         if (live && riskPilot) {
@@ -392,7 +476,7 @@ async function main() {
 
         const emotion = await openChat({ mobile: true });
         await send(emotion, mixedEmotion, /Cảm ơn bạn đã góp ý/);
-        assert.deepEqual(syntheticModelCalls.slice(1), ['customer_intent', 'customer_emotion', 'customer']);
+        assert.deepEqual(syntheticModelCalls.slice(1), ['customer_emotion', 'customer']);
         assert.notEqual(await emotion.locator('#fabChatStatus').innerText(), 'Đang chờ nhân viên');
         await emotion.locator('#fabChatPanel').screenshot({ path: path.join(output, '08-phan-hoi-gop-y-tren-di-dong.png'), animations: 'disabled' });
 

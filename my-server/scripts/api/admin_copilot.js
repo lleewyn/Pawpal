@@ -346,10 +346,12 @@ async function answerStaff({question,caller,staff,budget,history=[],conversation
   const sections=[formatStaffFacts(identity)];for(const[intent,filters]of requests)sections.push(formatStaffFacts(await read(intent,filters)));return reply(sections.join('\n\n'));
  }
  if(['draft.reply','conversation.summary','workflow.guide'].includes(route.intent)){
-  const source={mode:route.intent,limitations:['Chỉ soạn nháp để kiểm tra, không gửi cho khách, không hứa ưu đãi/thời gian hoặc xác nhận nghiệp vụ chưa có trong nguồn.']};let hasSource=false;
+  const source={mode:route.intent,limitations:['Nội dung cần được kiểm tra trước khi dùng. Không tự gửi tin hoặc xác nhận nghiệp vụ thiếu căn cứ.']};let hasSource=false;
+  const sourceTimes=[];
   if(route.intent!=='workflow.guide'){
    if(!conversationId)return reply('Hãy chọn một hội thoại được giao trước khi yêu cầu soạn nháp hoặc tóm tắt.');
    const messages=await read('conversation.context',{conversationId});formatStaffFacts(messages);
+   sourceTimes.push(messages.as_of);
    source.messages=messages.items.map(m=>({sender:m.sender_type,content:m.content,truncated:m.truncated}));hasSource=source.messages.length>0;
    source.limitations.push('Chỉ có một trang tối đa 10 tin đã lọc; không phải toàn bộ hội thoại.');
   }
@@ -360,10 +362,12 @@ async function answerStaff({question,caller,staff,budget,history=[],conversation
     const facts=await read(supporting.intent,supporting.filters||{});const formatted=formatStaffFacts(facts);
     if(!facts.items.length||facts.ambiguous||facts.items.length>1&&['customer.lookup','order.lookup','pet.lookup','payment.order','points.lookup','catalog.product'].includes(supporting.intent))return reply('Chưa xác định nguồn nghiệp vụ duy nhất để soạn nháp. Hãy bổ sung mã chính xác.');
     source.facts={formatted,as_of:facts.as_of};
+    sourceTimes.push(facts.as_of);
    }
   }
   if(route.intent==='workflow.guide'){
    const query=question.split(/[:：]/).slice(1).join(':').trim()||question.slice(0,120),faq=await read('knowledge.search',{query});formatStaffFacts(faq);source.faq=faq.items.map(r=>({question:r.question,answer:r.answer,truncated:r.truncated}));hasSource=source.faq.length>0;
+   sourceTimes.push(faq.as_of);
   }
   if(!hasSource)return reply('Chưa có nguồn phù hợp trong quyền hiện tại để soạn nội dung. Hãy kiểm tra hội thoại hoặc hướng dẫn đang bật.');
   if(typeof beforeModel!=='function')throw Object.assign(Error('staff_model_validation_required'),{code:'42501'});
@@ -373,7 +377,10 @@ async function answerStaff({question,caller,staff,budget,history=[],conversation
   if(typeof generated!=='string'||!generated.trim()||generated.length>14000)throw Object.assign(Error('invalid_staff_draft'),{code:'XX000'});
   generated=generated.replace(/^(?:\s*(?:\*\*)?Bản nháp AI[^\n]*(?:\n|$))+/giu,'').trim();
   if(!generated)throw Object.assign(Error('invalid_staff_draft'),{code:'XX000'});
-  return reply('Bản nháp AI — cần kiểm tra trước khi sử dụng.\n\n'+generated+'\n\nPhạm vi: chỉ các nguồn được phép vừa đọc và lịch sử còn quyền truy cập; nội dung có thể đã rút gọn.');
+  const heading={'draft.reply':'Bản nháp AI cần kiểm tra','conversation.summary':'Tóm tắt hội thoại được giao','workflow.guide':'Hướng dẫn tham khảo'}[route.intent];
+  const asOf=sourceTimes.filter(value=>Number.isFinite(Date.parse(value))).sort().at(-1);
+  return reply('**'+heading+'**\n\n'+generated+'\n\n'+source.limitations.join(' ')+
+   (asOf?'\nĐọc nguồn lúc '+new Date(asOf).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})+'.':''));
  }
  return reply(formatStaffFacts(await read(route.intent,route.filters||{})));
 }

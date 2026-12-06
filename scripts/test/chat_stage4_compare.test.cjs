@@ -55,7 +55,7 @@ test('API admits once, runs at most two sources concurrently, saves complete/par
    return mode==='failed'||mode==='partial'&&index===2?{error:{code:'57014'}}:{data:source(args.p_filters)};
   }};
   const service={from(){const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:null})};return q;},rpc:async(name,args)=>{assert.equal(name,'save_admin_copilot_exchange');saves++;return {data:args.p_answer};}};
-  const handler=createHandler({verify:async()=>({authorized:true,staff:{id:randomUUID(),permissions:[...permissions,'admin_copilot_history.read','admin_copilot_history.write']},user:{id:randomUUID()},caller}),serviceClient:service,generateReply:()=>assert.fail('no model')});
+  const handler=createHandler({verify:async()=>({authorized:true,staff:{system_role:'ADMIN',id:randomUUID(),permissions:[...permissions,'admin_copilot_history.read','admin_copilot_history.write']},user:{id:randomUUID()},caller}),serviceClient:service,generateReply:()=>assert.fail('no model')});
   const res={statusCode:200,setHeader(){},status(n){this.statusCode=n;return this;},json(value){this.data=value;return this;}};
   await handler({method:'POST',headers:{},body:{sessionId:randomUUID(),requestId:randomUUID(),question:'Tuần này thực thu so tuần trước?'}},res);
   assert.equal(reads,2);assert.equal(maximum,2);assert.equal(releases,1);

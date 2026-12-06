@@ -89,7 +89,7 @@ test('API rejects malformed payment facts without saving a false answer and rele
  const {createHandler}=require('../../api/admin-chat.js'),{randomUUID}=require('node:crypto');let reads=0,saves=0,releases=0;
  const caller={rpc:async(name)=>{if(name==='acquire_admin_chat_read')return {data:lease};if(name==='release_admin_chat_read'){releases++;return {data:null};}assert.equal(name,'run_admin_stage3_read');reads++;return {data:facts('payment.order',{code:'ORD-001',collected:null,refunded:0,net:0,pending_refunds:0})};}};
  const service={from(){const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:null})};return q;},rpc:()=>{saves++;assert.fail('malformed facts cannot be saved');}};
- const handler=createHandler({verify:async()=>({authorized:true,staff:{id:randomUUID(),permissions:[...permissions,'admin_copilot_history.write']},user:{id:randomUUID()},caller}),serviceClient:service,generateReply:()=>assert.fail('no model for payment facts')});
+ const handler=createHandler({verify:async()=>({authorized:true,staff:{system_role:'ADMIN',id:randomUUID(),permissions:[...permissions,'admin_copilot_history.write']},user:{id:randomUUID()},caller}),serviceClient:service,generateReply:()=>assert.fail('no model for payment facts')});
  const res={statusCode:200,setHeader(){},status(n){this.statusCode=n;return this;},json(value){this.data=value;return this;}};
  await handler({method:'POST',headers:{},body:{requestId:randomUUID(),sessionId:randomUUID(),question:'Thanh toán đơn: ORD-001'}},res);
  assert.equal(res.statusCode,503);assert.equal(res.data.ok,false);assert.equal(reads,1);assert.equal(saves,0);assert.equal(releases,1);

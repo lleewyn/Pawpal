@@ -1,16 +1,35 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
 const {createHandler}=require('../../api/admin-chat.js');
-async function invoke({faq=[],recent=[],recentQuestions,age=0,incomplete=false,error,other=false,guest=false,mediaAssetIds=[],profanity=[],publicAdvice,enableIntentUnderstanding,question='Quy định chương trình chưa phân loại'}={}){
+async function invoke({faq=[],recent=[],recentQuestions,age=0,incomplete=false,error,other=false,guest=false,mediaAssetIds=[],profanity=[],publicAdvice,enableIntentUnderstanding,status='ai_handling',missingWaitingRpc=false,modelResult,createMemberCaller,question='Quy định chương trình chưa phân loại'}={}){
  const id=randomUUID(),calls=[],models=[],saved=[];
  const updatedAt=recentQuestions?new Date(Date.now()-age).toISOString():'2026-10-30T00:00:00Z';
  const service={auth:{getUser:async()=>({data:{user:{id:'auth'}}})},from(table){const q={select:()=>q,eq:()=>q,is:()=>q,gt:()=>q,maybeSingle:async()=>({data:table==='guest_session'?{id:'guest'}:table==='customer'?{id:'owner'}:table==='chat_conversation'?{id,customer_id:guest?null:other?'someone-else':'owner',guest_session_id:guest?'guest':null,status:'ai_handling',updated_at:updatedAt}:null})};return q;},rpc:async(name,args)=>{calls.push({name,args});if(name==='read_public_chat_rules'||name==='read_public_guest_seed')return {data:{profanity,sentiment:[],recent_questions:name==='read_public_guest_seed'?recentQuestions:undefined}};if(name==='public_chat_membership')return {data:!guest};if(name==='search_public_chat_context')return error?{error}:{data:{faq,recent,incomplete}};if(name==='post_public_chat_message_media'){saved.push(args);return {data:{}};}assert.fail(name);}};
  const rpc=service.rpc;
+ const from=service.from;
+ service.from=table=>{
+  const query=from(table);
+  if(table==='chat_conversation'){
+   const read=query.maybeSingle;
+   query.maybeSingle=async()=>{
+    const result=await read();
+    result.data.status=status;
+    return result;
+   };
+  }
+  return query;
+ };
  service.rpc=async(name,args)=>{
+  if(name==='post_public_chat_waiting_reply'){
+   calls.push({name,args});
+   if(missingWaitingRpc)return {error:{code:'PGRST202'}};
+   saved.push(args);
+   return {data:{}};
+  }
   if(name!=='read_public_guest_advice'||!publicAdvice)return rpc(name,args);
   calls.push({name,args});
   return {data:publicAdvice};
  };
- const handler=createHandler({serviceClient:service,enableIntentUnderstanding,generateReply:async(...args)=>{models.push(args);return JSON.stringify({reply:'Thông tin đã xác nhận.',understood:true});}}),res={statusCode:200,setHeader(){},status(n){this.statusCode=n;return this;},json(data){this.data=data;return this;}};
+ const handler=createHandler({serviceClient:service,enableIntentUnderstanding,createMemberCaller,generateReply:async(...args)=>{models.push(args);return JSON.stringify(modelResult||{reply:'Thông tin đã xác nhận.',understood:true});}}),res={statusCode:200,setHeader(){},status(n){this.statusCode=n;return this;},json(data){this.data=data;return this;}};
  await handler({method:'POST',headers:{...(!guest?{authorization:'Bearer local'}:{}),'x-real-ip':randomUUID()},body:{action:'public_send',conversationId:id,requestId:randomUUID(),sessionToken:guest?'g'.repeat(32):undefined,question,mediaAssetIds}},res);
  return {res,calls,models,saved,id};
 }
@@ -20,6 +39,32 @@ test('eligible members send images to staff without invoking the text model; gue
  assert.equal(member.res.statusCode,200);assert.equal(member.models.length,0);assert.equal(member.saved[0].p_handover,true);assert.deepEqual(member.saved[0].p_assets,ids);assert.match(member.saved[0].p_reply,/chưa phân tích/);assert.equal(member.saved[0].p_guest_hash,null);
  const guest=await invoke({guest:true,mediaAssetIds:ids,question});
  assert.equal(guest.res.statusCode,403);assert.equal(guest.res.data.code,'MEMBERSHIP_REQUIRED');assert.equal(guest.models.length,0);assert.equal(guest.saved.length,0);
+});
+test('a member can continue getting help while queued but the bot stays quiet with an active agent',async()=>{
+ const question='hôm nay tôi có trải nghiệm không tốt ở tiệm';
+ const queued=await invoke({status:'waiting_agent',question});
+ assert.equal(queued.res.statusCode,200);
+ assert.match(queued.saved[0].p_reply,/rất tiếc vì trải nghiệm của bạn chưa tốt/);
+ assert.match(queued.saved[0].p_reply,/\[Hỗ trợ\].*lịch hẹn.*mô tả sự việc/);
+ assert.equal(queued.calls.at(-1).name,'post_public_chat_waiting_reply');
+ assert.equal(queued.models.length,0);
+ const active=await invoke({status:'agent_handling',question});
+ assert.equal(active.res.statusCode,200);
+ assert.equal(active.saved[0].p_reply,null);
+ assert.equal(active.calls.at(-1).name,'post_public_chat_message_media');
+ assert.equal(active.models.length,0);
+});
+test('a queued message still saves if the FAQ or migration is unavailable',async()=>{
+ const unavailable=await invoke({status:'waiting_agent',error:new Error('FAQ unavailable')});
+ assert.equal(unavailable.res.statusCode,200);
+ assert.match(unavailable.saved[0].p_reply,/nhân viên xem khi tiếp nhận/);
+ assert.equal(unavailable.saved[0].p_understood,false);
+ const oldSchema=await invoke({status:'waiting_agent',missingWaitingRpc:true,question:'hôm nay tôi có trải nghiệm không tốt ở tiệm'});
+ assert.equal(oldSchema.res.statusCode,200);
+ assert.equal(oldSchema.res.data.waitingReplyUnavailable,true);
+ assert.equal(oldSchema.saved[0].p_reply,null);
+ assert.equal(oldSchema.saved.length,1);
+ assert.equal(oldSchema.calls.at(-1).name,'post_public_chat_message_media');
 });
 test('urgent pet questions prioritize veterinary care for both guests and members',async()=>{
  for(const guest of [false,true])for(const question of [
@@ -59,6 +104,12 @@ test('diagnosis and medication questions reach veterinary guidance before bookin
   assert.equal(result.calls.some(call=>call.name==='search_public_chat_context'||call.name==='read_public_guest_advice'),false,question);
  }
 });
+test('an unusual condition with no known symptom asks for current signs without guessing',async()=>{
+ const result=await invoke({guest:true,question:'Mèo nhà mình có biểu hiện lạ, giờ mới thấy.'});
+ assert.equal(result.res.statusCode,200);
+ assert.match(result.saved[0].p_reply,/Bé đang có biểu hiện gì.*bác sĩ thú y/);
+ assert.equal(result.models.length,0);
+});
 test('public booking changes give rescheduling guidance without looking up cancellation policy',async()=>{
  const result=await invoke({guest:true,question:'Đổi giờ hẹn cần báo ai vậy ạ?'});
  assert.equal(result.res.statusCode,200);
@@ -85,6 +136,23 @@ test('two public questions joined by rồi use both of their approved sources',a
  assert.match(result.saved[0].p_reply,/Phí giao hàng được xác nhận ở bước thanh toán/);
  assert.deepEqual(result.calls.filter(call=>call.name==='read_public_guest_advice').map(call=>call.args.p_request),[{kind:'store'}]);
  assert.equal(result.models.length,0);
+});
+test('an indirect account question classifies a single turn and uses a member-scoped read',async()=>{
+ const reads=[];
+ const question='Món mình mua đã đi tới đâu rồi?';
+ const result=await invoke({question,enableIntentUnderstanding:true,recentQuestions:['Nội dung cũ phải giữ riêng'],
+  modelResult:{name:'orders',evidence:'Món mình mua'},
+  createMemberCaller:token=>{
+   assert.equal(token,'local');
+   return {rpc:async(name,args)=>{
+    reads.push({name,args});
+    return {data:{customer_id:'owner',kind:'orders',page:0,items:[],has_more:false,as_of:new Date().toISOString()}};
+   }};
+  }});
+ assert.equal(result.res.statusCode,200);
+ assert.deepEqual(result.models,[[question,{},[],{audience:'customer_member_intent'}]]);
+ assert.deepEqual(reads,[{name:'read_member_chat_context',args:{p_request:{kind:'orders',page:0}}}]);
+ assert.match(result.saved[0].p_reply,/chưa tìm thấy đơn hàng.*tài khoản của bạn/);
 });
 test('standalone greetings use level 1 and leave an actual request to its normal route',async()=>{
  const greeting=await invoke({guest:true,question:'Chào PawPal!'});

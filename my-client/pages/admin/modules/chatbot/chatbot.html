@@ -450,6 +450,7 @@
                                 <button type="button" class="policy-sub-toggle-btn" id="btnToggleHandoverRule">Quy tắc chuyển ca CSKH (21)</button>
                             </div>
                             <input type="text" class="admin-input rules-search-input" id="inputPolicySearch" placeholder="Tìm theo sự cố, điều kiện kích hoạt...">
+                            <span class="rules-search-label">Chỉ xem</span>
                         </div>
                     </div>
 
@@ -549,8 +550,9 @@
                             <input type="text" class="admin-input rules-search-input" id="inputMatrixSearch" placeholder="Tìm theo tên tình huống hoặc từ khóa...">
                             <select class="admin-select rules-filter-select" id="selectMatrixStatusFilter">
                                 <option value="all">Tất cả kết quả</option>
-                                <option value="passed">Đạt chuẩn (Passed)</option>
-                                <option value="failed">Chưa đạt (Failed)</option>
+                                <option value="passed">Đạt</option>
+                                <option value="failed">Chưa đạt</option>
+                                <option value="pending">Chưa kiểm tra</option>
                             </select>
                         </div>
                         <div class="rules-toolbar-right">
@@ -567,6 +569,7 @@
                                     <th style="width: 140px; text-align: center;">Cảm xúc kỳ vọng</th>
                                     <th style="width: 120px; text-align: center;">Bàn giao</th>
                                     <th style="width: 120px; text-align: center;">Kết quả</th>
+                                    <th id="matrixActionsColumn" style="width: 140px;">Thao tác</th>
                                 </tr>
                             </thead>
                             <tbody id="matrixTableBody" data-load-skeleton>

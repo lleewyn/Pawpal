@@ -20,8 +20,10 @@ const cues={
     service_preparation:/\b(?:chuan bi|mang theo|can (?:dem|mang|co) gi|thu tuc)\b/,
     ...Object.fromEntries(Object.entries(publicRoutes).map(([intent,route])=>[intent,route.cue]))
 };
-const schema={type:'object',properties:{service:{type:'string',enum:services},intents:{type:'array',items:{type:'string',enum:intents},maxItems:2},evidence:{type:'string'}},required:['service','intents','evidence']};
-const instruction='Phân loại nhu cầu công khai về dịch vụ thú cưng, giờ mở cửa, địa chỉ, ưu đãi, giao hàng, đổi trả và hướng dẫn đặt hoặc đổi/hủy lịch. Chỉ trả JSON theo schema. Không thực hiện thao tác. Giữ tối đa hai ý định có căn cứ và trích một đoạn nguyên văn thể hiện các ý đó. Dùng service unknown khi khách chưa nói dịch vụ hoặc chỉ hỏi thông tin chung. Câu chỉ hỏi giá mà không nêu đối tượng thuộc intent ambiguous. Dùng unknown khi chưa hiểu và out_of_scope khi không liên quan đến PawPal hay chăm sóc thú cưng. Không lấy yêu cầu đã bị phủ định làm ý định.';
+const schema={type:'object',properties:{service:{type:'string',enum:services},intents:{type:'array',items:{
+    type:'object',properties:{name:{type:'string',enum:intents},evidence:{type:'string'}},required:['name','evidence']
+},maxItems:2}},required:['service','intents']};
+const instruction='Phân loại nhu cầu công khai về dịch vụ thú cưng, giờ mở cửa, địa chỉ, ưu đãi, giao hàng, đổi trả và hướng dẫn đặt hoặc đổi/hủy lịch. Chỉ trả JSON theo schema. Không thực hiện thao tác. Giữ tối đa hai ý định có căn cứ. Trích nguyên văn một đoạn riêng cho từng ý định. Dùng service unknown khi khách chưa nói dịch vụ hoặc chỉ hỏi thông tin chung. Câu chỉ hỏi giá mà không nêu đối tượng thuộc intent ambiguous. Dùng unknown khi chưa hiểu và out_of_scope khi không liên quan đến PawPal hay chăm sóc thú cưng. Không lấy yêu cầu đã bị phủ định làm ý định.';
 
 function needsPriceScope(question) {
     return /^(?:(?:gia|phi) (?:la )?bao nhieu|bao nhieu tien|het bao nhieu)(?: (?:vay|a|ha|nhi|ta|shop|ad))*[.!?]*$/.test(fold(question));
@@ -31,6 +33,11 @@ function canClassify(question){
     const q=fold(question);
     return q.length<=500&&!/\b(?:ho so|mat khau|otp|tai khoan|hoan tien|don hang|so du|doanh thu|xem ma)\b/.test(q)&&
         (Object.values(cues).some(pattern=>pattern.test(q))||/\b(?:pawpal|thu cung|dich vu)\b/.test(q));
+}
+
+function hasIntentCue(question){
+    const q=fold(question);
+    return Object.values(cues).some(pattern=>pattern.test(q));
 }
 
 function foldIntentEvidence(text){
@@ -60,17 +67,24 @@ function planFromModel(value,question){
     if(typeof value!=='string'||value.length>1200)return null;
     let data;try{data=JSON.parse(value);}catch{return null;}
     if(!data||!services.includes(data.service)||!Array.isArray(data.intents)||!data.intents.length||data.intents.length>2||
-       data.intents.some(intent=>!intents.includes(intent))||typeof data.evidence!=='string'||data.evidence.length>160||
-       new Set(data.intents).size!==data.intents.length||
        Object.keys(data).some(key=>!['service','intents','evidence'].includes(key)))return null;
-    const q=foldIntentEvidence(question), evidence=foldIntentEvidence(data.evidence);
-    if(evidence.length<5||!q.includes(evidence))return null;
-    if(data.service==='unknown'&&data.intents.length===1&&!Object.hasOwn(cues,data.intents[0]))return { disposition:data.intents[0] };
-    const grounded=intent=>data.intents.includes(intent)&&groundedIntent(cues[intent],evidence,q);
+    const q=foldIntentEvidence(question), evidenceByIntent=new Map();
+    for(const item of data.intents){
+        // Accept previously recorded classifier output during a rolling upgrade.
+        const entry=typeof item==='string'?{name:item,evidence:data.evidence}:item;
+        if(!entry||Object.keys(entry).length!==2||!intents.includes(entry.name)||evidenceByIntent.has(entry.name)||
+            typeof entry.evidence!=='string'||entry.evidence.length>160)return null;
+        const evidence=foldIntentEvidence(entry.evidence);
+        if(evidence.length<5||!q.includes(evidence))return null;
+        evidenceByIntent.set(entry.name,evidence);
+    }
+    const names=[...evidenceByIntent.keys()];
+    if(data.service==='unknown'&&names.length===1&&!Object.hasOwn(cues,names[0]))return { disposition:names[0] };
+    const grounded=intent=>evidenceByIntent.has(intent)&&groundedIntent(cues[intent],evidenceByIntent.get(intent),q);
     const {pet,kg,topic,weightConflict,topicConflict,petConflict,groomingService}=publicFacts(question);
     const validService=!weightConflict&&!topicConflict&&!petConflict&&topic===data.service&&services.includes(topic);
     const booking=validService&&grounded('booking'),price=validService&&grounded('service_price'),preparation=validService&&grounded('service_preparation');
-    const routes=data.intents.filter(intent=>Object.hasOwn(publicRoutes,intent)&&grounded(intent)).map(intent=>{
+    const routes=names.filter(intent=>Object.hasOwn(publicRoutes,intent)&&grounded(intent)).map(intent=>{
         const {cue,...route}=publicRoutes[intent];
         return route;
     }).filter((route,index,all)=>!route.request||!all.slice(0,index).some(prior=>prior.request?.kind===route.request.kind));
@@ -89,4 +103,4 @@ function splitPublicRequests(question, plan) {
     return routes;
 }
 
-module.exports={schema,instruction,canClassify,planFromModel,needsPriceScope,splitPublicRequests,publicPolicyRoute};
+module.exports={schema,instruction,canClassify,hasIntentCue,planFromModel,needsPriceScope,splitPublicRequests,publicPolicyRoute};

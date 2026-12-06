@@ -7,7 +7,7 @@ async function invoke({busy=false,rate=false,sourceError=false,saveError=false,r
   if(name==='release_admin_chat_read'){assert.equal(args.p_lease,lease);return {data:null};}
   assert.equal(name,'run_admin_chat_read');assert.equal(args.p_lease,lease);return sourceError?{error:{code:'57014'}}:{data:{intent:'inventory.low_stock',items:[],total:0,scope:{},as_of:new Date().toISOString()}};}};
  const service={from(){const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:replay?{staff_id:staff,session_id:sessionId,content:question}:null}),single:async()=>({data:{content:'saved'}})};return q;},rpc:async()=>{events.push('save');return saveError?{error:{code:'58000'}}:{data:'saved'};}};
- const handler=createHandler({verify:async()=>({authorized:true,staff:{id:staff,permissions},user:{id:randomUUID()},caller}),serviceClient:service,generateReply:()=>{throw Error('No model');}});
+ const handler=createHandler({verify:async()=>({authorized:true,staff:{system_role:'ADMIN',id:staff,permissions},user:{id:randomUUID()},caller}),serviceClient:service,generateReply:()=>{throw Error('No model');}});
  const res={statusCode:200,headers:{},setHeader(k,v){this.headers[k]=v;},status(n){this.statusCode=n;return this;},json(data){this.data=data;return this;}};
  await handler({method:'POST',headers:{},body:{sessionId,requestId:randomUUID(),question}},res);return {res,events};
 }

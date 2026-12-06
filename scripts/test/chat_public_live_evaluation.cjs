@@ -8,6 +8,7 @@ const { createGenerator } = require('../../api/admin-chat.js');
 const intent = require('../../my-server/scripts/api/chat_public_intent.js');
 const emotion = require('../../my-server/scripts/api/chat_public_emotion.js');
 const risk = require('../../my-server/scripts/api/chat_public_risk.js');
+const memberIntent = require('../../my-server/scripts/api/chat_member_intent.js');
 
 const pilot = {
     customer_intent: [
@@ -66,7 +67,13 @@ const independent = {
     ]
 };
 const isHoldout=process.argv.includes('--holdout');
-const casesByAudience=isHoldout?independent:pilot;
+const isMember=process.argv.includes('--member');
+const isReview=process.argv.includes('--review-labels');
+const casesByAudience=isReview?require('./chat_public_review_labels.cjs'):isMember?{customer_member_intent:[
+    ['Món mình mua đã đi tới đâu rồi?', 'orders'],
+    ['Gói đồ mình mua giờ đang ở đâu vậy?', 'orders'],
+    ['Món mình mua và lần đón bé của mình tiến tới đâu rồi?', 'no_route']
+]}:(isHoldout?independent:pilot);
 const caseCount=Object.values(casesByAudience).reduce((total,cases)=>total+cases.length,0);
 
 function routeTargets(plan) {
@@ -86,8 +93,12 @@ const intentTargets = {
 
 function compare(audience, raw, question, expected) {
     const result = JSON.parse(raw);
+    if(audience==='customer_member_intent'){
+        const observed=memberIntent.planFromModel(raw,question)?.request.kind||'no_route';
+        return {observed,match:observed===expected,modelIntent:result.name};
+    }
     if (audience === 'customer_intent') {
-        const observed = [...new Set(result.intents || [])].sort();
+        const observed = [...new Set((result.intents || []).map(value=>typeof value==='string'?value:value?.name))].sort();
         const plan = intent.planFromModel(raw, question);
         const shouldRoute = expected.some(value => !['out_of_scope', 'unknown', 'ambiguous'].includes(value));
         const expectedTargets = [...new Set(expected.map(value => intentTargets[value]).filter(Boolean))].sort();
@@ -129,9 +140,9 @@ async function main() {
     const interval=Math.max(2000,Math.min(15000,Number(process.env.PAWPAL_LIVE_EVALUATION_DELAY_MS)||4000));
     const rows = [];
     for (const [audience, cases] of Object.entries(casesByAudience)) {
-        for (const [question, expected] of cases) {
+        for (const [question, expected, expectedBehavior] of cases) {
             const started = Date.now();
-            const row = { audience, question, expected };
+            const row = { audience, question, expected, ...(expectedBehavior && { expectedBehavior }) };
             for(let attempt=0;attempt<2;attempt++){
                 try {
                     Object.assign(row, compare(audience, await generate(question, {}, [], { audience }), question, expected));
@@ -148,19 +159,20 @@ async function main() {
             if(rows.length<caseCount)await wait(interval);
         }
     }
-    const report = { model: process.env.PAWPAL_COPILOT_MODEL || 'gemini-2.5-flash', promptRevision: 'pawpal-public-state-v2',
-        suite:isHoldout?'holdout_replay':'pilot',
-        labelSource:'Synthetic examples labeled by the development agent. The holdout was withheld during prompt tuning and is now replayed to verify a routing fix.',
+    const report = { model: process.env.PAWPAL_COPILOT_MODEL || 'gemini-2.5-flash', promptRevision: 'public-intent-evidence-v2',
+        suite:isReview?'new_review_labels':isMember?'member_pilot':isHoldout?'holdout_replay':'pilot',
+        labelSource:'Synthetic examples labeled by the development agent.'+(isHoldout&&!isMember?' The holdout was withheld during prompt tuning and is now replayed to verify routing.':''),
         evaluatedAt: new Date().toISOString(), summary: summarize(rows), rows };
     const output = path.resolve(process.env.PAWPAL_LIVE_EVALUATION_OUTPUT ||
-        'artifacts/chatbot-plan-completion/'+(isHoldout?'live-holdout-replay.json':'live-evaluation.json'));
+        'artifacts/chatbot-plan-completion/'+(isReview?'live-review-labels.json':isMember?'live-member.json':isHoldout?'live-holdout-replay.json':'live-evaluation.json'));
     await mkdir(path.dirname(output), { recursive: true });
     await writeFile(output, JSON.stringify(report, null, 2) + '\n');
     console.log(JSON.stringify({ output, model: report.model, summary: report.summary }, null, 2));
     if (rows.every(row => row.error) ||
         process.env.PAWPAL_LIVE_EVALUATION_STRICT==='1' &&
-        (rows.some(row=>row.error)||report.summary.customer_intent.incorrectRouteDecisions||
-            report.summary.customer_risk.confusion.true.fp||report.summary.customer_risk.confusion.true.fn)) process.exitCode = 1;
+        (rows.some(row=>row.error)||report.summary.customer_intent?.incorrectRouteDecisions||
+            report.summary.customer_risk?.confusion.true.fp||report.summary.customer_risk?.confusion.true.fn||
+            (isMember||isReview)&&rows.some(row=>!row.match))) process.exitCode = 1;
 }
 
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

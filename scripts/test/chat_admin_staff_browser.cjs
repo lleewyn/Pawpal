@@ -1,0 +1,151 @@
+'use strict';
+
+const assert=require('node:assert/strict');
+const { randomUUID }=require('node:crypto');
+const { readFile, mkdir }=require('node:fs/promises');
+const path=require('node:path');
+const { chromium }=require(process.env.PAWPAL_PLAYWRIGHT_MODULE||'playwright');
+const copilot=require('../../my-server/scripts/api/admin_copilot.js');
+const { createGenerator }=require('../../api/admin-chat.js');
+const live=process.argv.includes('--live');
+const workDir='my-client/pages/admin/';
+const moduleDir=workDir+'modules/chatbot/';
+const output=path.resolve(process.env.PAWPAL_CHAT_SCREENSHOTS||'artifacts/chatbot-admin-staff-audit');
+const timestamp='2026-12-06T03:00:00Z';
+const fakeDate='2026-12-06T03:00:01Z';
+
+async function staffCase(page) {
+    const account=randomUUID(), conversation=randomUUID();
+    const question='Soạn lời xin lỗi cho hội thoại';
+    const maskedConversation=[{id:randomUUID(),sender_type:'customer',content:'Tôi đã đợi 35 phút sau giờ hẹn và muốn được hỗ trợ.',truncated:false}];
+    const generated=createGenerator({serviceClient:{rpc:async()=>({data:{configured:false}})}});
+    const expected=await copilot.answerStaff({
+        question,conversationId:conversation,staff:{system_role:'STAFF',permissions:['work.chat.handle','work.copilot.use']},caller:{},
+        budget:{run:async()=>({intent:'conversation.context',audience:'staff',total:1,total_is_page:true,page:1,page_size:10,scope:{conversationId:conversation},as_of:timestamp,items:maskedConversation}),snapshot:()=>({})},
+        beforeModel:async()=>{},
+        generateReply:live?generated:async()=> 'PawPal xin lỗi vì bạn đã phải chờ 35 phút sau giờ hẹn. Bạn có thể cho PawPal biết mã lịch hẹn để nhân viên kiểm tra và hỗ trợ bạn được không?'
+    });
+    assert.match(expected.reply,/xin lỗi|rất tiếc/i);
+    assert.match(expected.reply,/35 phút|chờ|đợi/i);
+    assert.doesNotMatch(expected.reply,/đã hoàn tiền|đã đổi lịch|đã xử lý xong/i);
+    assert.doesNotMatch(expected.reply,/(?:^|\n)\s*Dạ[,\s]|quý khách/i);
+    let history=[];
+    await page.route('**/api/admin-chat?*',route=>{
+        const request=route.request(), view=new URL(request.url()).searchParams.get('view');
+        if(request.method()==='POST'){
+            assert.equal(request.postDataJSON().question,question);
+            history=[{id:randomUUID(),role:'user',content:question,created_at:fakeDate},{id:randomUUID(),role:'assistant',content:expected.reply,created_at:fakeDate}];
+            return route.fulfill({json:{ok:true,reply:expected.reply}});
+        }
+        return route.fulfill({json:view==='sessions'?{ok:true,sessions:[],total:0,page:1}:
+            {ok:true,history,next_offset:history.length,hasMore:false}});
+    });
+    await page.evaluate(({account,conversation})=>{
+        window.PawpalAdminAccess={state:{user:{id:account,auth_user_id:account,permissions:['work.copilot.use']}},isAdmin:()=>false,isStaff:()=>true};
+        window.getSupabaseClient=()=>({auth:{getSession:async()=>({data:{session:{user:{id:account},access_token:'fixture'}}})}});
+        window.PawpalAdmin={renderBlockSkeleton:(node,message)=>{node.textContent=message;}};
+        window.PawpalAdminViews={helpers:{date:String,money:String,status:String},register:(_name,config)=>{window.workChat=config;},header:()=>{}};
+        history.replaceState({},'', '#tab-ai-copilot?conversation='+conversation);
+    },{account,conversation});
+    await page.addScriptTag({content:await readFile(moduleDir+'chatbot.js','utf8')});
+    await page.evaluate(conversation=>{
+        const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node;};
+        const root=document.querySelector('main');
+        const card=(parent,title)=>{const node=el('section',null,'admin-card');if(title)node.append(el('h2',title,'admin-card-title'));parent.append(node);return node;};
+        return window.workChat.render({kind:'staff-copilot',root,el,card,go:()=>{},isCurrent:()=>true,date:()=> '10:00',
+            read:async()=>[{id:conversation,ai_summary:'Hội thoại được giao'}]});
+    },conversation);
+    await page.locator('#staffCopilotInput').fill(question);
+    await page.getByRole('button',{name:'Gửi câu hỏi',exact:true}).click();
+    const transcript=page.locator('#staffCopilotMessages');
+    await transcript.getByText('Bản nháp AI cần kiểm tra',{exact:true}).waitFor();
+    assert.match(await transcript.innerText(),/Đọc nguồn lúc/);
+    assert.equal(await page.locator('#subtab-tab-chatbot-rules').count(),0);
+    await page.screenshot({path:path.join(output,'02-staff-nhap-tra-loi.png'),animations:'disabled'});
+    await page.setViewportSize({width:390,height:844});
+    await transcript.scrollIntoViewIfNeeded();
+    assert.equal(await page.locator('#staffCopilotWorkspace').evaluate(node=>node.scrollWidth<=node.clientWidth),true);
+    await page.screenshot({path:path.join(output,'03-staff-nhap-tra-loi-di-dong.png'),animations:'disabled'});
+}
+
+async function adminCase(page) {
+    const question='Có bao nhiêu SKU dưới ngưỡng tồn kho?';
+    const fact={intent:'inventory.low_stock',total:0,items:[],scope:{},as_of:timestamp,source:'Dữ liệu tồn kho'};
+    const answer=await copilot.answer({question,staff:{permissions:['inventory.read','product.read','product_variant.read']},
+        caller:{},readBudget:{run:async()=>fact,snapshot:()=>({calls:1})},generateReply:()=>assert.fail('Deterministic fact used AI')});
+    await page.setContent(await readFile(moduleDir+'chatbot.html','utf8'));
+    await page.addStyleTag({content:await readFile(moduleDir+'chatbot.css','utf8')});
+    await page.evaluate(()=>{
+        document.querySelectorAll('.subtab-content.active').forEach(section=>section.classList.remove('active'));
+        document.getElementById('subtab-tab-ai-copilot').classList.add('active');
+        window.PawpalChatbot={subtabs:{}};
+        window.PawpalAdmin={renderBlockSkeleton:(node,message)=>{node.textContent=message;}};
+        window.getSupabaseClient=()=>({auth:{getSession:async()=>({data:{session:{access_token:'fixture',user:{id:'admin'}}}})}});
+    });
+    await page.route(/\/api\/admin-chat(?:\?|$)/,route=>route.fulfill({json:route.request().method()==='POST'?
+        {ok:true,...answer}:{ok:true,sessions:[],total:0,page:1,history:[]}}));
+    await page.addScriptTag({content:await readFile(moduleDir+'subtabs/tab-chatbot-copilot.js','utf8')});
+    await page.locator('#copilotInput').fill(question);
+    await page.locator('#btnSendCopilot').click();
+    const result=page.locator('#copilotMessagesArea .msg-ai').filter({hasText:/Cập nhật lúc/i}).last();
+    await result.waitFor();
+    await page.waitForFunction(()=>!document.getElementById('btnSendCopilot').disabled);
+    assert.match(await result.innerText(),/0|không có/i);
+    assert.match(await result.innerText(),/tồn kho/i);
+    await page.screenshot({path:path.join(output,'01-admin-tra-cuu.png'),animations:'disabled'});
+}
+
+async function matrixCase(page){
+    const question='Mình hơi thất vọng về thời gian chờ, shop có thể giải thích giúp mình không?';
+    const {detectedLevel,shouldHandover}=require('../../my-server/scripts/api/chat_moderation.js').evaluateToxicAndSentiment(question);
+    assert.equal(detectedLevel,3);
+    assert.equal(shouldHandover,false);
+    await page.setContent(await readFile(moduleDir+'chatbot.html','utf8'));
+    await page.addStyleTag({content:await readFile(moduleDir+'chatbot.css','utf8')});
+    await page.evaluate(({id,question})=>{
+        document.querySelectorAll('.subtab-content.active').forEach(section=>section.classList.remove('active'));
+        document.getElementById('subtab-tab-chatbot-rules').classList.add('active');
+        sessionStorage.setItem('pawpal_chat_rules_view','matrix');
+        window.PawpalChatbot={subtabs:{},showToast:message=>{window.notice=message;}};
+        window.PawpalAdminAccess={isAdmin:()=>true,state:{user:{permissions:['chatbot_scenario_matrix.read','chatbot_scenario_matrix.write','audit_log.write']}}};
+        let row={id,scenario_name:'Thất vọng nhẹ',sample_user_input:question,expected_sentiment:2,expected_handover:false,benchmark_status:'failed'};
+        const channel={on:()=>channel,subscribe:()=>channel};
+        window.getSupabaseClient=()=>({channel:()=>channel,removeChannel:()=>{},rpc:async(name,args)=>{
+            if(name==='admin_chat_rule_page_bounded')return {data:{count:1,total:1,page:1,rows:[row],categories:[]}};
+            if(name==='save_chat_benchmark_expectation'){
+                window.savedExpectation=args;
+                row={...row,expected_sentiment:args.p_sentiment,expected_handover:args.p_handover,benchmark_status:'pending'};
+                return {data:null};
+            }
+            return {data:{}};
+        }});
+    },{id:randomUUID(),question});
+    await page.addScriptTag({content:await readFile(moduleDir+'subtabs/tab-chatbot-rules.js','utf8')});
+    const row=page.locator('#matrixTableBody tr').filter({hasText:'Thất vọng nhẹ'});
+    await row.getByRole('button',{name:'Sửa kỳ vọng'}).click();
+    await row.getByLabel('Cấp cảm xúc kỳ vọng').selectOption('3');
+    await row.getByLabel('Bàn giao kỳ vọng').selectOption('false');
+    await row.getByRole('button',{name:'Lưu',exact:true}).click();
+    await row.getByText('Chưa kiểm tra',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>savedExpectation.p_expected.expected_sentiment),2);
+    assert.equal(await page.evaluate(()=>savedExpectation.p_sentiment),3);
+    await page.screenshot({path:path.join(output,'04-admin-ky-vong-kiem-thu.png'),animations:'disabled'});
+}
+
+async function main(){
+    if(live)require('dotenv').config({quiet:true});
+    await mkdir(output,{recursive:true});
+    const browser=await chromium.launch({channel:process.env.PAWPAL_BROWSER_CHANNEL||'chrome',headless:true});
+    try{
+        for(const check of [adminCase,staffCase,matrixCase]){
+            const page=await browser.newPage({viewport:{width:1250,height:850}});
+            await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body class="admin-body"><main class="admin-preview-content staff-workspace"></main></body>'}));
+            await page.goto('http://localhost:4173/');
+            for(const file of ['admin.css','admin-components.css'])await page.addStyleTag({content:await readFile(workDir+file,'utf8')});
+            await check(page);
+            await page.close();
+        }
+        console.log('PASS Admin facts and Staff draft in real renderers, desktop and mobile. Synthetic sources.');
+    }finally{await browser.close();}
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

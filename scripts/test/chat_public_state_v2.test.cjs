@@ -5,10 +5,11 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { buildSafeConversationContext } = require('../../my-server/scripts/api/chat_public_context.js');
 const { evaluateToxicAndSentiment } = require('../../my-server/scripts/api/chat_moderation.js');
-const { readState, priorTopic, updateState, openBillingContinuation } = require('../../my-server/scripts/api/chat_public_state.js');
+const { readState, priorTopic, updateState, openBillingContinuation, offeredServiceReply, needsBillingIssueChoice, beforeNumberedIssues } = require('../../my-server/scripts/api/chat_public_state.js');
 const { planFromModel, splitPublicRequests } = require('../../my-server/scripts/api/chat_public_intent.js');
 const guest = require('../../my-server/scripts/api/chat_public_guest.js');
 const member = require('../../my-server/scripts/api/chat_member.js');
+const memberIntent = require('../../my-server/scripts/api/chat_member_intent.js');
 
 test('durable state restores two explicitly referenced pets and keeps origins apart', () => {
     let now = Date.now(), state = readState(null, now);
@@ -47,12 +48,49 @@ test('issues keep independent evidence references and a customer statement does 
     assert.doesNotMatch(JSON.stringify(state), /giao sai|hai lần|trầy da/);
 });
 
+test('two explicitly numbered disputes stay separate and ambiguous confirmation closes neither',()=>{
+    const now=Date.now(),state=readState(null,now);
+    const record=(question,requestId=randomUUID())=>updateState(state,{question,now,evaluation:evaluateToxicAndSentiment(question),requestId});
+    const first=randomUUID(), second=randomUUID();
+    record('Đơn thứ nhất bị trừ tiền hai lần.',first);
+    record('Đơn thứ hai cũng bị trừ tiền hai lần.',second);
+    record('Tôi đã nhận được tiền hoàn.');
+    assert.equal(state.issues['billing_dispute:1'].status,'open');
+    assert.equal(state.issues['billing_dispute:2'].status,'open');
+    assert.equal(needsBillingIssueChoice('Về khoản bị trừ, bao lâu có kết quả?','timing',state),true);
+    assert.equal(needsBillingIssueChoice('Khoản bị trừ của đơn thứ hai bao lâu có kết quả?','timing',state),false);
+    record('Tôi đã nhận được tiền hoàn cho đơn thứ hai.');
+    assert.equal(state.issues['billing_dispute:1'].source,first);
+    assert.equal(state.issues['billing_dispute:1'].status,'open');
+    assert.equal(state.issues['billing_dispute:2'].source,second);
+    assert.equal(state.issues['billing_dispute:2'].status,'customer_reported_resolved');
+    assert.deepEqual(readState(state,now),state);
+});
+
+test('ordinal follow-up resolves only the last sourced options and forgets them on topic change',()=>{
+    const now=Date.now(),state=readState(null,now),services=[randomUUID(),randomUUID()];
+    const record=(question,offeredServices)=>updateState(state,{question,now,evaluation:evaluateToxicAndSentiment(question),
+        requestId:randomUUID(),offeredServices});
+    record('Có những gói nào?',services);
+    assert.match(offeredServiceReply('Cái thứ hai thì sao?',readState(state,now)).reply,new RegExp(services[1]));
+    assert.equal(offeredServiceReply('Gói thứ ba?',state).understood,false);
+    assert.equal(offeredServiceReply('Cái thứ hai thì sao?',readState(state,now+1800001)).understood,false);
+    assert.deepEqual(beforeNumberedIssues(state),{version:2,active:null,topics:{},issues:{}});
+    record('PawPal mở cửa mấy giờ?');
+    assert.equal(offeredServiceReply('Cái thứ hai thì sao?',state).understood,false);
+});
+
 test('separate public questions route to bounded sources while ungrounded suggestions are discarded', () => {
     const value = (intents, evidence) => JSON.stringify({ service: 'unknown', intents, evidence });
     const question = 'Cửa hàng mở cửa mấy giờ và phí giao hàng tính thế nào?';
     const candidate = planFromModel(value(['opening_hours', 'delivery_policy'], question), question);
     assert.equal(candidate.routes[0].request.kind, 'store');
     assert.equal(candidate.routes[1].topic, 'delivery');
+    const perIntent=(openingEvidence,deliveryEvidence)=>planFromModel(JSON.stringify({service:'unknown',intents:[
+        {name:'opening_hours',evidence:openingEvidence},{name:'delivery_policy',evidence:deliveryEvidence}
+    ]}),question);
+    assert.equal(perIntent('mở cửa mấy giờ','phí giao hàng').routes.length,2);
+    assert.equal(perIntent('mở cửa mấy giờ','mở cửa mấy giờ').routes.length,1);
     assert.equal(planFromModel(value(['delivery_policy'], 'mở cửa'), question), null);
     assert.equal(planFromModel(value(['voucher_help'], 'mã giảm giá'), 'Tôi không hỏi mã giảm giá.'), null);
     assert.equal(planFromModel(value(['voucher_help'], 'dùng mã giảm giá'), 'Điều kiện dùng mã giảm giá là gì?').routes[0].topic,'offers');
@@ -91,4 +129,14 @@ test('only two independent read-only member requests are combined', () => {
     assert.equal(routes[1].request.mode,'tomorrow');
     assert.equal(member.splitReads('Xem đơn hàng của người khác và lịch hẹn ngày mai'),null);
     assert.equal(member.splitReads('Hủy đơn hàng của tôi và lịch hẹn ngày mai'),null);
+});
+
+test('the account classifier can only request a verified read route from the current question', () => {
+    const question='Món mình mua đã đi tới đâu rồi?';
+    const response=(name,evidence)=>JSON.stringify({name,evidence});
+    assert.deepEqual(memberIntent.planFromModel(response('orders','Món mình mua'),question),{request:{kind:'orders',page:0}});
+    assert.equal(memberIntent.planFromModel(response('wallet','Món mình mua'),question),null);
+    assert.equal(memberIntent.planFromModel(response('orders','Món mình mua'),'Món bạn mua đã đi tới đâu?'),null);
+    assert.equal(memberIntent.planFromModel(response('orders','Món mình mua'),'Hủy món mình mua đi'),null);
+    assert.equal(memberIntent.planFromModel(JSON.stringify({name:'orders',evidence:'Món mình mua',id:randomUUID()}),question),null);
 });
