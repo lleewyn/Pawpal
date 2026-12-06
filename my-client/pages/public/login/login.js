@@ -43,6 +43,7 @@
     let timer;
     let busy = false;
     let routeVersion = 0;
+    let authInteractionStarted = false;
     const sections = ['loginForm', 'registerForm', 'otpSection', 'forgotPhoneSection', 'forgotOtpSection', 'forgotNewPasswordSection', 'congratsSection', 'setupPasswordSection', 'setupExpiredSection', 'alreadyLoggedInSection'];
     function notice(message, error = false) {
         const container = byId('toastContainer');
@@ -74,13 +75,61 @@
         note.textContent = `Mã thử nghiệm: ${result.testCode}. Chỉ dùng cho tài khoản thử nghiệm.`;
         byId(register ? 'otpSection' : 'forgotOtpSection')?.prepend(note);
     }
-    async function run(button, operation) {
+    async function run(button, operation, initialLabel = 'Đang xử lý…') {
         if (busy) return;
+        authInteractionStarted = true;
         busy = true;
-        if (button) button.disabled = true;
-        try { await operation(); }
-        catch (error) { notice(error.message || 'Không thể xử lý yêu cầu.', true); }
-        finally { busy = false; if (button) button.disabled = false; }
+        const label = button?.querySelector?.('span') || button;
+        const previousLabel = label?.textContent;
+        const status = byId('authActionStatus');
+        let slowTimer;
+        let currentLabel;
+        let navigating = false;
+        const setProgress = text => {
+            currentLabel = text;
+            if (label) label.textContent = currentLabel;
+            if (status) {
+                status.textContent = text;
+                status.classList.toggle('visually-hidden', Boolean(label));
+            }
+            clearTimeout(slowTimer);
+            slowTimer = setTimeout(() => {
+                if (status) {
+                    status.textContent = 'Kết nối đang chậm, vui lòng chờ.';
+                    status.classList.remove('visually-hidden');
+                }
+            }, 5000);
+        };
+        if (button) {
+            button.disabled = true;
+            button.setAttribute('aria-busy', 'true');
+        }
+        const reset = () => {
+            busy = false;
+            if (label?.textContent === currentLabel) label.textContent = previousLabel;
+            if (status) {
+                status.textContent = '';
+                status.classList.add('visually-hidden');
+            }
+            if (button) {
+                button.disabled = false;
+                button.removeAttribute('aria-busy');
+            }
+        };
+        setProgress(initialLabel);
+        try { navigating = (await operation(setProgress)) === true; }
+        catch (error) {
+            notice(error instanceof TypeError ? 'Không thể kết nối để xác thực. Vui lòng thử lại.' : error.message || 'Không thể xử lý yêu cầu.', true);
+        }
+        finally {
+            clearTimeout(slowTimer);
+            if (!navigating) reset();
+            else window.addEventListener('pageshow', function onRestore(event) {
+                if (!event.persisted) return;
+                window.removeEventListener('pageshow', onRestore);
+                reset();
+            });
+        }
     }
     function resetInputs(selector) {
         const inputs = [...document.querySelectorAll(selector)];
@@ -169,17 +218,17 @@
         notice('Xác thực và lưu mật khẩu thành công.');
         window.location.href = consumeLoginTarget(sessionStorage, location.origin, new URLSearchParams(location.search).get('redirect'));
     }
-    async function checkLoggedIn(version) {
+    async function checkLoggedIn() {
         try {
             let u = JSON.parse(localStorage.getItem('pawpal_current_user') || 'null');
             if (!u?.is_temporary && !u?.system_role && (!u?.role || u.role === 'customer')) {
                 const {verifyCustomerSession}=await import('/scripts/shared/customer-session.mjs');
                 const client = window.getSupabaseClient?.() || window.SupabaseClient;
                 const verified=await verifyCustomerSession(client);
-                if(!verified || version!==routeVersion)return false;
+                if (!verified || authInteractionStarted) return;
                 if(u?.auth_user_id!==verified.id){
                     const {user}=await auth().request('me', {}, true);
-                    if(version!==routeVersion || user?.auth_user_id!==verified.id || !user.id)return false;
+                    if (authInteractionStarted || user?.auth_user_id !== verified.id || !user.id) return;
                     u=user;
                     localStorage.setItem('pawpal_current_user',JSON.stringify(u));
                     sessionStorage.setItem('pawpal_current_user',JSON.stringify(u));
@@ -213,8 +262,6 @@
     async function route() {
         const version = ++routeVersion;
         clearChallenge();
-        if (await checkLoggedIn(version)) return;
-        if(version!==routeVersion)return;
         const params = new URLSearchParams(window.location.search);
         const action = params.get('action') || window.location.hash.slice(1);
         if(action==='guest-activate'&&params.get('demo_activation')==='1'){
@@ -267,8 +314,17 @@
         byId('tabLogin')?.classList.toggle('active', action !== 'register');
         byId('tabRegister')?.classList.toggle('active', action === 'register');
     }
+    function openAuthTab(action, phone) {
+        const params = new URLSearchParams({ action });
+        const redirect = new URLSearchParams(location.search).get('redirect');
+        if (redirect) params.set('redirect', redirect);
+        if (phone) params.set('phone', phone);
+        history.pushState({}, '', '?' + params.toString());
+        void route();
+    }
     function init() {
         route();
+        void checkLoggedIn();
         if (new URLSearchParams(location.search).get('reason') === 'session-expired') {
             const message = document.createElement('p');
             message.setAttribute('role', 'alert');
@@ -286,9 +342,11 @@
             sessionStorage.removeItem('pawpal_current_user');
             window.location.reload();
         });
-        on('tabLogin', 'click', () => { history.pushState({}, '', '?action=login'); route(); });
-        on('tabRegister', 'click', () => { history.pushState({}, '', '?action=register'); route(); });
+        on('tabLogin', 'click', () => { if (!busy) openAuthTab('login'); });
+        on('tabRegister', 'click', () => { if (!busy) openAuthTab('register'); });
+        on('registerForm', 'input', () => { authInteractionStarted = true; });
         on('loginPhone', 'input', () => {
+            authInteractionStarted = true;
             const phone = value('loginPhone');
             const phoneFeedback = byId('loginPhoneFeedback');
             if (phone.length > 0 && !validPhone(phone)) {
@@ -303,6 +361,7 @@
             }
         });
         on('btnLoginContinue', 'click', () => run(byId('btnLoginContinue'), async () => {
+            const version = routeVersion;
             const phone = value('loginPhone');
             const phoneFeedback = byId('loginPhoneFeedback');
             if (!validPhone(phone)) {
@@ -318,17 +377,11 @@
             phoneFeedback?.classList.remove('d-block');
 
             const result = await auth().request('lookup', { phone });
+            if (version !== routeVersion || phone !== value('loginPhone')) return;
             if (!result.exists) {
-                if (phoneFeedback) {
-                    phoneFeedback.textContent = 'Số điện thoại chưa đăng ký. Đang chuyển sang trang Đăng ký...';
-                    phoneFeedback.classList.add('d-block');
-                }
-                byId('loginPhone')?.classList.add('is-invalid');
-                setTimeout(() => {
-                    history.pushState({}, '', '?action=register&phone=' + encodeURIComponent(phone));
-                    route();
-                }, 1000);
-                throw new Error('Số điện thoại chưa đăng ký. Vui lòng tạo tài khoản mới.');
+                openAuthTab('register', phone);
+                notice('Số điện thoại chưa đăng ký. Vui lòng tạo tài khoản mới.', true);
+                return;
             }
             byId('loginStepPhone').classList.add('d-none');
             byId('loginStepSendOTP')?.classList.toggle('d-none', !result.isTemporary);
@@ -336,8 +389,9 @@
             if (byId('loginPhoneDisplay')) byId('loginPhoneDisplay').textContent = phone;
             if (byId('loginOtpPhoneDisplay')) byId('loginOtpPhoneDisplay').textContent = phone;
             if (!result.isTemporary) byId('loginPassword').focus();
-        }));
+        }, 'Đang kiểm tra số điện thoại…'));
         for (const id of ['btnChangePhone', 'btnChangePhoneOtp']) on(id, 'click', () => {
+            if (busy) return;
             clearChallenge();
             byId('loginStepPhone').classList.remove('d-none');
             byId('loginStepPassword').classList.add('d-none');
@@ -348,12 +402,16 @@
         on('loginForm', 'submit', event => {
             event.preventDefault();
             if (byId('loginStepPassword').classList.contains('d-none')) { byId('btnLoginContinue').click(); return; }
-            run(byId('btnLoginSubmit'), async () => {
+            run(byId('btnLoginSubmit'), async setProgress => {
+                if (!password('loginPassword')) throw new Error('Vui lòng nhập mật khẩu.');
                 const result = await auth().request('login', { phone: value('loginPhone'), password: password('loginPassword') });
+                setProgress('Đang thiết lập phiên…');
                 await auth().accept(result);
                 byId('loginPassword').value = '';
+                setProgress('Đang mở trang…');
                 location.href = consumeLoginTarget(sessionStorage, location.origin, new URLSearchParams(location.search).get('redirect'));
-            });
+                return true;
+            }, 'Đang đăng nhập…');
         });
         const validateRegister = () => {
             const phone = value('registerPhone');
@@ -446,7 +504,7 @@
             const previous = challenge;
             if (previous) run(byId(id), () => sendOtp(previous.phone, previous.purpose)).then(() => { if (challenge) byId(id).disabled = true; });
         });
-        on('triggerForgot', 'click', event => { event.preventDefault(); clearChallenge(); show('forgotPhoneSection'); byId('forgotPhone').value = value('loginPhone'); });
+        on('triggerForgot', 'click', event => { event.preventDefault(); if (busy) return; authInteractionStarted = true; clearChallenge(); show('forgotPhoneSection'); byId('forgotPhone').value = value('loginPhone'); });
         on('forgotPhoneForm', 'submit', event => { event.preventDefault(); run(byId('forgotPhoneForm').querySelector('button[type=submit]'), () => sendOtp(value('forgotPhone'), 'reset')); });
         for (const id of ['btnForgotBackToLogin', 'btnForgotOtpBack']) on(id, 'click', () => { clearChallenge(); show(id === 'btnForgotOtpBack' ? 'forgotPhoneSection' : 'loginForm'); });
         const validateReset = () => {
@@ -521,6 +579,7 @@
             if (target.origin !== window.location.origin || target.pathname !== window.location.pathname) return;
             if (target.pathname !== '/login' && target.pathname !== '/pages/public/login/login.html') return;
             event.preventDefault();
+            if (busy) return;
             history.pushState({}, '', target.href);
             route();
         });

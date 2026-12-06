@@ -1570,8 +1570,17 @@ body.ticket-modal-open {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 10px;
     width: 100%;
+}
+
+.support-context-option-time {
+    color: #236B48;
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
 }
 
 .support-context-option-title {

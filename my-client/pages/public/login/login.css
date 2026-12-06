@@ -70,6 +70,14 @@
 .auth-form { display: none; }
 .auth-form.active-form { display: block; }
 
+.login-action-status {
+    margin: 0 0 12px;
+    color: #4F7A65;
+    font-size: 0.875rem;
+}
+
+.login-page-body [aria-busy="true"]:disabled { cursor: wait; }
+
 .form-title {
     font-family: var(--font-heading);
     font-size: 1.55rem;

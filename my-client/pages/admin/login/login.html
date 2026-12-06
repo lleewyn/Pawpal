@@ -8,7 +8,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/pages/admin/admin.css?v=20261124_button_radius">
-    <link rel="stylesheet" href="/pages/admin/login/login.css?v=13">
+    <link rel="stylesheet" href="/pages/admin/login/login.css?v=20261206_auth_progress">
+    <script>window.__PAWPAL_SUPABASE_CONFIG__={required:true};</script>
+    <script src="/scripts/vendor/supabase.js" defer></script>
+    <script src="/api/admin-config" defer></script>
+    <script src="/scripts/api/supabase-client.js" defer></script>
+    <script src="/pages/admin/login/login.js?v=20261206_auth_progress" defer></script>
 </head>
 <body class="admin-login-body">
 
@@ -40,8 +45,8 @@
                     </div>
                 </div>
 
-                <button type="submit" class="admin-btn admin-btn-primary" id="btnSubmitAdminLogin" style="width: 100%; height: 42px; font-size: 14px; margin-top: 8px;">
-                    Đăng nhập hệ thống
+                <button type="submit" class="admin-btn admin-btn-primary" id="btnSubmitAdminLogin" disabled style="width: 100%; height: 42px; font-size: 14px; margin-top: 8px;">
+                    Đang tải đăng nhập…
                 </button>
             </form>
 
@@ -74,17 +79,10 @@
                 </button>
             </form>
         </div>
+        <p id="adminLoginStatus" class="login-action-status login-status-sr" role="status"></p>
     </main>
     </div>
     </div>
 
-    <!-- Nạp Supabase Client -->
-    <script src="/scripts/vendor/supabase.js"></script>
-    <script>window.__PAWPAL_SUPABASE_CONFIG__={required:true};</script>
-    <script src="/api/admin-config"></script>
-    <script src="/scripts/api/supabase-client.js"></script>
-
-    <!-- Script xử lý Đăng nhập & Xác thực Quản trị -->
-    <script src="/pages/admin/login/login.js?v=20261124_dashboard_entry"></script>
 </body>
 </html>

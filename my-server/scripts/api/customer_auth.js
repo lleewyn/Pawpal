@@ -42,6 +42,8 @@ function createCustomerAuth({ admin, clientFactory, store = createSupabaseAuthSt
     }
     async function customer(phone) {
         let customerData = null;
+        let staff;
+        const staffByPhone = () => admin.from('staff').select('id').eq('phone_number', phone).limit(1);
         const phoneRow = await admin.from('customer_phone')
             .select('customer_id, phone_number, is_primary')
             .eq('phone_number', phone)
@@ -50,12 +52,14 @@ function createCustomerAuth({ admin, clientFactory, store = createSupabaseAuthSt
         if (phoneRow.error) throw phoneRow.error;
 
         if (phoneRow.data) {
-            const { data, error } = await admin.from('customer')
-                .select('id, auth_user_id, customer_status, contact_email')
-                .eq('id', phoneRow.data.customer_id)
-                .maybeSingle();
-            if (error) throw error;
-            customerData = data;
+            const [record, staffMatch] = await Promise.all([
+                admin.from('customer').select('id, auth_user_id, customer_status, contact_email')
+                    .eq('id', phoneRow.data.customer_id).maybeSingle(),
+                staffByPhone()
+            ]);
+            if (record.error) throw record.error;
+            customerData = record.data;
+            staff = staffMatch;
         } else {
             // Check guest customers with unverified_contact_phone
             const unverified = await admin.from('customer')
@@ -71,7 +75,7 @@ function createCustomerAuth({ admin, clientFactory, store = createSupabaseAuthSt
 
         if (!customerData) return null;
 
-        const staff = await admin.from('staff').select('id').eq('phone_number', phone).limit(1);
+        staff ??= await staffByPhone();
         if (staff.error) throw staff.error;
         if (staff.data?.length) throw new Error('Tài khoản nhân sự phải đăng nhập tại cổng quản trị.');
         if (customerData.customer_status === 'LOCKED' || customerData.customer_status === 'da_khoa' || customerData.customer_status === 'locked') {
@@ -235,8 +239,7 @@ function createCustomerAuth({ admin, clientFactory, store = createSupabaseAuthSt
             let { data, error } = await clientFactory().auth.signInWithPassword(credentials);
             if (error && req.body.password) {
                 const altPass = req.body.password.endsWith('!') ? req.body.password.slice(0, -1) : (req.body.password + '!');
-                const altCreds = await passwordCredentials(c.auth_user_id, phone, altPass);
-                const altAttempt = await clientFactory().auth.signInWithPassword(altCreds);
+                const altAttempt = await clientFactory().auth.signInWithPassword({ ...credentials, password: altPass });
                 if (!altAttempt.error && altAttempt.data?.user?.id === c.auth_user_id) {
                     data = altAttempt.data;
                     error = null;

@@ -131,7 +131,7 @@
     const moduleHtmlCache = new Map();
     const routePreviewCache = new Map();
     let displayedRouteKey = null;
-    const assetVersion = 'account-20261206-support-picker';
+    const assetVersion = 'account-20261206-support-booking-time';
     function routeCacheKey(routeKey) {
         return `${portalOwner}:${routeKey}:${window.location.hash || window.location.search}`;
     }

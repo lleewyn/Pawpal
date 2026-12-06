@@ -38,17 +38,14 @@ export async function initSupportCreate() {
     const vnTimeFormatter=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
     function formatBookingDateTime(raw){
         const text=String(raw||'').trim();
-        if(!text)return {dateText:'',timeText:'',combined:''};
+        if(!text)return '';
         if(/^\d{4}-\d{2}-\d{2}$/.test(text)){
             const [y,m,d]=text.split('-');
-            const dateText=`${d}/${m}/${y}`;
-            return {dateText,timeText:'',combined:dateText};
+            return `${d}/${m}/${y}`;
         }
         const date=new Date(text);
-        if(!Number.isFinite(date.getTime()))return {dateText:text,timeText:'',combined:text};
-        const dateText=vnDateFormatter.format(date);
-        const timeText=vnTimeFormatter.format(date);
-        return {dateText,timeText,combined:`${timeText} · ${dateText}`};
+        if(!Number.isFinite(date.getTime()))return '';
+        return `${vnDateFormatter.format(date)} lúc ${vnTimeFormatter.format(date)}`;
     }
     function bookingStatusMeta(status){
         const key=String(status||'').trim().toLowerCase();
@@ -87,8 +84,7 @@ export async function initSupportCreate() {
         const service=cleanText(b?.serviceName)||'Lịch hẹn dịch vụ';
         const pet=formatPetTag(b?.petName);
         const when=formatBookingDateTime(b?.date);
-        const core=[service,pet].filter(Boolean).join(' · ');
-        return when.combined?`${core} (${when.combined})`:core;
+        return [when,service,pet].filter(Boolean).join(' · ');
     };
     const orderInputLabel=o=>{
         const product=cleanText(o?.products?.[0]?.name);
@@ -104,20 +100,24 @@ export async function initSupportCreate() {
         const staff=cleanText(b?.staff);
         const code=compactCode(b?.id);
         const top=el('span','support-context-option-top');
+        if(when){
+            const time=el('time','support-context-option-time',when);
+            time.dateTime=b.date;
+            top.append(time);
+        }
+        if(status)top.append(el('span',`support-context-status is-${status.tone}`,status.text));
         const title=el('span','support-context-option-title');
         title.append(document.createTextNode(service));
         if(pet){
             title.append(document.createTextNode(' · '));
             title.append(el('span','support-context-option-pet',pet));
         }
-        top.append(title);
-        if(status)top.append(el('span',`support-context-status is-${status.tone}`,status.text));
         const meta=el('span','support-context-option-meta');
-        if(when.combined)meta.append(el('span',null,when.combined));
         if(staff)meta.append(el('span',null,`Nhân viên: ${staff}`));
         if(code)meta.append(el('span','support-context-option-code',`Mã: ${code}`));
         choice.title=b?.id||'';
-        choice.append(top);
+        if(top.childNodes.length)choice.append(top);
+        choice.append(title);
         if(meta.childNodes.length)choice.append(meta);
     }
     function renderOrderChoice(choice,o){
@@ -157,10 +157,9 @@ export async function initSupportCreate() {
             meta.append(span);
         };
         if(kind==='bookings'){
-            const when=formatBookingDateTime(row.date);
+            addPair('Thời gian',formatBookingDateTime(row.date));
             addPair('Dịch vụ',cleanText(row.serviceName)||'Lịch hẹn dịch vụ');
             addPair('Bé cưng',cleanText(row.petName));
-            addPair('Thời gian',when.combined);
             addPair('Nhân viên',cleanText(row.staff));
             addPair('Mã lịch hẹn',String(row.id||'').trim());
         }else{

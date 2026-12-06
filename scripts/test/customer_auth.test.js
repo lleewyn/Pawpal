@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { createCustomerAuth, validPassword, runtimeMode } = require('../../my-server/scripts/api/customer_auth');
 const { createTestStore } = require('./auth_store_fixture');
 
-function fixture({ simulated = true, locked = false, staff = false, temporary = false, realAccount = false, mode = simulated ? 'console' : 'supabase', allowedPhones = ['0912345678'], guestLink, unlinkedGuest = false } = {}) {
+function fixture({ simulated = true, locked = false, staff = false, temporary = false, realAccount = false, mode = simulated ? 'console' : 'supabase', allowedPhones = ['0912345678'], guestLink, unlinkedGuest = false, beforeRead } = {}) {
     let time = 1000, codes = [], writes = [], credentialsUsed = [], profileCalls = [], failUpdate = false, failRead = false, ready = true, failLink = false;
     const phoneData = { customer_id: 'customer-1', phone_number: '0912345678', is_primary: true };
     const customer = { id: 'customer-1', auth_user_id: 'auth-1', customer_status: locked ? 'locked' : 'active', contact_email: 'test@example.com' };
@@ -12,14 +12,18 @@ function fixture({ simulated = true, locked = false, staff = false, temporary = 
             const query = {
                 select() { return this; }, eq() { return this; }, limit() { return this; },
                 async maybeSingle() {
+                    if (beforeRead) await beforeRead(table);
                     if (failRead) return { data: null, error: new Error('DB rejected') };
                     if (table === 'customer_phone') return { data: unlinkedGuest ? null : phoneData, error: null };
                     if (table === 'customer') return { data: customer, error: null };
                     if (table === 'customer_profile') return { data: { full_name: 'Khách kiểm thử' }, error: null };
                     return { data: customer, error: null };
                 },
-                then(resolve) {
-                    return Promise.resolve({ data: staff && table === 'staff' ? [{ id: 'staff-1' }] : [], error: failRead ? new Error('DB rejected') : null }).then(resolve);
+                then(resolve, reject) {
+                    return Promise.resolve().then(() => beforeRead?.(table)).then(() => ({
+                        data: staff && table === 'staff' ? [{ id: 'staff-1' }] : [],
+                        error: failRead ? new Error('DB rejected') : null
+                    })).then(resolve, reject);
                 }
             };
             return query;
@@ -91,6 +95,25 @@ test('demo login and password change use internal identity when phone provider i
     assert.ok(!f.writes.some(w => w.password));
     assert.equal((await f.call('changePassword', { currentPassword: 'OldPass123!', newPassword: 'NewPass123!' }, 'valid-token')).code, 200);
     assert.ok(f.credentialsUsed.every(c => c.email && !c.phone));
+});
+
+test('phone lookup reads the customer and staff in parallel and still rejects staff', async () => {
+    const started = [];
+    let release;
+    const reads = new Promise(resolve => { release = resolve; });
+    const f = fixture({ staff:true, beforeRead(table) {
+        if (table === 'customer' || table === 'staff') {
+            started.push(table);
+            return reads;
+        }
+    } });
+    const result = f.call('lookup', {phone:'0912345678'});
+    await new Promise(resolve => setImmediate(resolve));
+    release();
+    assert.deepEqual(started, ['customer', 'staff']);
+    const response = await result;
+    assert.equal(response.code, 400);
+    assert.match(response.body.message, /nhân sự/);
 });
 
 test('demo accepts fixed OTP for customer phones without allowlist and rejects wrong or reused codes', async () => {

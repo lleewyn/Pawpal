@@ -15,9 +15,43 @@
     const inputConfirmPass = document.getElementById('inputConfirmPassword');
     const btnSubmitChangePass = document.getElementById('btnSubmitChangePass');
     const changePassErrorMsg = document.getElementById('changePassErrorMessage');
+    const progressStatus = document.getElementById('adminLoginStatus');
 
     let currentAuthenticatedUser = null;
-    let currentStaffRecord = null;
+
+    function beginProgress(button, initialLabel) {
+        const idleLabel = button.textContent;
+        let timer;
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+        function phase(label) {
+            button.textContent = label;
+            progressStatus.textContent = label;
+            progressStatus.classList.add('login-status-sr');
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                progressStatus.textContent = 'Kết nối đang chậm, vui lòng chờ.';
+                progressStatus.classList.remove('login-status-sr');
+            }, 5000);
+        }
+        function reset() {
+            button.disabled = false;
+            button.textContent = idleLabel;
+            button.removeAttribute('aria-busy');
+            progressStatus.textContent = '';
+            progressStatus.classList.add('login-status-sr');
+        }
+        phase(initialLabel);
+        return { phase, finish(navigating) {
+            clearTimeout(timer);
+            if (!navigating) reset();
+            else window.addEventListener('pageshow', function onRestore(event) {
+                if (!event.persisted) return;
+                window.removeEventListener('pageshow', onRestore);
+                reset();
+            });
+        } };
+    }
 
     // Ẩn/Hiện mật khẩu
     if (btnToggleView && inputPassword) {
@@ -64,7 +98,6 @@
 
     async function clearAdminLogin(db) {
         currentAuthenticatedUser = null;
-        currentStaffRecord = null;
         localStorage.removeItem('pawpal_admin_user');
         sessionStorage.removeItem('pawpal_admin_user');
         await db.auth.signOut({ scope: 'local' });
@@ -72,8 +105,11 @@
 
     // Xử lý Đăng nhập Cổng Quản trị
     if (formLogin) {
+        btnSubmit.disabled = false;
+        btnSubmit.textContent = 'Đăng nhập hệ thống';
         formLogin.addEventListener('submit', async (e) => {
             e.preventDefault();
+            if (btnSubmit.disabled) return;
             clearError();
 
             const email = inputEmail.value.trim();
@@ -90,8 +126,8 @@
                 return;
             }
 
-            btnSubmit.disabled = true;
-            btnSubmit.textContent = 'Đang xác thực...';
+            const progress = beginProgress(btnSubmit, 'Đang xác thực…');
+            let navigating = false;
 
             try {
                 // 1. Xác thực thông tin đăng nhập qua Supabase Auth
@@ -101,9 +137,8 @@
                 });
 
                 if (authErr || !authData?.user) {
-                    showError('Email hoặc mật khẩu không chính xác.');
-                    btnSubmit.disabled = false;
-                    btnSubmit.textContent = 'Đăng nhập hệ thống';
+                    const connectionError = authErr?.name === 'AuthRetryableFetchError' || authErr?.status >= 500;
+                    showError(connectionError ? 'Không thể kết nối để xác thực. Vui lòng thử lại.' : 'Email hoặc mật khẩu không chính xác.');
                     return;
                 }
 
@@ -111,6 +146,7 @@
                 currentAuthenticatedUser = authUser;
 
                 // V1: trạng thái công việc và quyền lấy từ quan hệ vai trò trên máy chủ.
+                progress.phase('Đang kiểm tra quyền truy cập…');
                 const context = await loadStaffContext(db);
                 const staffRecord = context?.staff;
 
@@ -118,8 +154,6 @@
                     // TÀI KHOẢN KHÁCH HÀNG HOẶC KHÔNG THUỘC STAFF -> TỪ CHỐI VÀ ĐĂNG XUẤT NGAY LẬP TỨC
                     await clearAdminLogin(db);
                     showError('Tài khoản này không có quyền truy cập Cổng Quản trị Pawpal-er. Vui lòng đăng nhập tại Cổng Khách hàng.');
-                    btnSubmit.disabled = false;
-                    btnSubmit.textContent = 'Đăng nhập hệ thống';
                     return;
                 }
 
@@ -127,13 +161,10 @@
                 if (!context.is_active) {
                     await clearAdminLogin(db);
                     showError('Tài khoản công vụ của bạn đã bị khóa hoặc tạm ngưng hoạt động. Vui lòng liên hệ Quản lý.');
-                    btnSubmit.disabled = false;
-                    btnSubmit.textContent = 'Đăng nhập hệ thống';
                     return;
                 }
 
                 const staff = staffRecord;
-                currentStaffRecord = staff;
 
                 // 5. Kiểm tra yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên
                 if (staff.must_change_password) {
@@ -149,15 +180,14 @@
                     showError('Tài khoản chưa được cấp quyền quản trị. Vui lòng liên hệ Quản lý.');
                     return;
                 }
-                await finalizeAdminLogin(staff, authUser);
+                navigating = await finalizeAdminLogin(staff, authUser, progress);
 
             } catch (err) {
                 console.error('[AdminLogin] Exception:', err);
-                await clearAdminLogin(db);
+                await clearAdminLogin(db).catch(() => {});
                 showError(err.message || 'Đã xảy ra sự cố trong quá trình xác thực. Vui lòng thử lại.');
             } finally {
-                btnSubmit.disabled = false;
-                btnSubmit.textContent = 'Đăng nhập hệ thống';
+                progress.finish(navigating);
             }
         });
     }
@@ -166,6 +196,7 @@
     if (formChangePass) {
         formChangePass.addEventListener('submit', async (e) => {
             e.preventDefault();
+            if (btnSubmitChangePass.disabled) return;
             if (changePassErrorMsg) changePassErrorMsg.style.display = 'none';
 
             const newPass = inputNewPass.value;
@@ -180,8 +211,8 @@
                 return;
             }
 
-            btnSubmitChangePass.disabled = true;
-            btnSubmitChangePass.textContent = 'Đang cập nhật mật khẩu...';
+            const progress = beginProgress(btnSubmitChangePass, 'Đang cập nhật mật khẩu…');
+            let navigating = false;
 
             const db = getDb();
             try {
@@ -195,27 +226,25 @@
                 if (!response.ok) throw new Error('Không thể hoàn tất đổi mật khẩu công vụ. Vui lòng thử lại.');
                 const { data: renewed, error: renewError } = await db.auth.signInWithPassword({ email: currentAuthenticatedUser.email, password: newPass });
                 if (renewError || !renewed?.user) throw new Error('Mật khẩu đã đổi. Vui lòng đăng nhập lại.');
+                progress.phase('Đang kiểm tra quyền truy cập…');
                 const context = await loadStaffContext(db);
                 if (!context?.is_active || context.staff?.must_change_password || !context.staff?.permission_codes?.length) {
                     await clearAdminLogin(db);
                     throw new Error('Tài khoản chưa có quyền quản trị. Vui lòng liên hệ Quản lý.');
                 }
-                await finalizeAdminLogin(context.staff, renewed.user);
+                navigating = await finalizeAdminLogin(context.staff, renewed.user, progress);
 
             } catch (err) {
                 console.error('[ChangePassword] Exception:', err);
                 showChangePassError('Không thể cập nhật mật khẩu: ' + err.message);
-                btnSubmitChangePass.disabled = false;
-                btnSubmitChangePass.textContent = 'Lưu mật khẩu và vào hệ thống';
             } finally {
-                btnSubmitChangePass.disabled = false;
-                btnSubmitChangePass.textContent = 'Lưu mật khẩu và vào hệ thống';
+                progress.finish(navigating);
             }
         });
     }
 
     // Hoàn tất phiên đăng nhập và chuyển hướng
-    async function finalizeAdminLogin(staff, authUser) {
+    async function finalizeAdminLogin(staff, authUser, progress) {
         const roles = Array.isArray(staff.access_roles) ? staff.access_roles : [];
         if (roles.length !== 1 || !['ADMIN', 'STAFF'].includes(roles[0])) {
             await clearAdminLogin(getSupabaseClient());
@@ -252,6 +281,8 @@
             }
         } catch (e) {}
 
+        progress.phase('Đang mở trang quản trị…');
         window.location.replace(primaryRole === 'ADMIN' ? '/admin#tab-dashboard-business' : '/admin#tab-dashboard');
+        return true;
     }
 })();
