@@ -1427,7 +1427,7 @@
     let refundPreview;
     function previewRefund(){
         let row=el('salesCashierLoyaltyPreview');
-        if(!row){row=document.createElement('p');row.id='salesCashierLoyaltyPreview';row.style.cssText='color:#4F7A65;margin:8px 0;';row.setAttribute('aria-live','polite');el('salesCashierConfirmationText').parentElement.before(row);}
+        if(!row){row=document.createElement('p');row.id='salesCashierLoyaltyPreview';row.style.cssText='color:#4F7A65;margin:8px 0;';row.setAttribute('aria-live','polite');(el('salesCashierConfirmationText').closest('label')||el('salesCashierConfirmationText').parentElement).before(row);}
         const refund=el('salesCashierAction').value==='refund';
         row.hidden=!refund;
         const payment=context?.payments.find(p=>p.id===el('salesCashierPayment').value);
@@ -1446,10 +1446,10 @@
     const refundable=p=>Number(p.amount)-(p.refunds||[]).filter(r=>r.refund_status==='succeeded').reduce((sum,r)=>sum+Number(r.refunded_amount),0);
     function syncFields(){
         const refund=el('salesCashierAction').value==='refund';
-        el('salesCashierPaymentField').style.display=refund?'block':'none';
-        el('salesCashierReturnField').style.display=refund&&context?.returnRefunds?.length?'block':'none';
+        el('salesCashierPaymentField').style.display=refund?'':'none';
+        el('salesCashierReturnField').style.display=refund&&context?.returnRefunds?.length?'':'none';
         const method=context?.methods.find(v=>v.id===el('salesCashierMethod').value);
-        el('salesCashierReferenceField').style.display=method?.requires_reference?'block':'none';
+        el('salesCashierReferenceField').style.display=method?.requires_reference?'':'none';
         el('salesCashierReference').required=!!method?.requires_reference;
         el('salesCashierConfirmationText').textContent=refund?'Đã hoàn trả đúng số tiền cho khách và đồng ý thu hồi điểm theo đối soát ở trên':'Đã nhận từ khách đúng số tiền ghi ở trên';
         el('salesCashierConfirmed').checked=false;

@@ -1391,6 +1391,35 @@
     margin: 0;
 }
 
+.orders-module .intake-check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-main);
+    cursor: pointer;
+    user-select: none;
+}
+
+.orders-module .intake-check-item input[type="checkbox"],
+.orders-module .intake-check-item input[type="radio"] {
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    flex-shrink: 0;
+    accent-color: #236B48;
+    cursor: pointer;
+}
+
+.orders-module .intake-check-text {
+    min-width: 0;
+}
+
+.orders-module #salesCashierError:empty {
+    display: none;
+}
+
 /* DẢI THAO TÁC HÀNG LOẠT (BATCH ACTION TOOLBAR) */
 
 .orders-module .batch-action-toolbar {
