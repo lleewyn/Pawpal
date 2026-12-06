@@ -444,14 +444,14 @@ body.blog-detail-body {
     color: var(--reader-ink);
 }
 
-/* 05 · Reader discussion — no fake sample comments */
-.blog-detail-body .blog-comments-section {
+/* 05 · Article feedback */
+.blog-detail-body .blog-feedback-section {
     margin-top: 52px;
     padding-top: 40px;
     border-top: 1px solid var(--reader-border);
 }
 
-.blog-detail-body .comments-title {
+.blog-detail-body .blog-feedback-title {
     margin: 0 0 8px;
     color: var(--reader-ink);
     font-family: Lora, Georgia, serif;
@@ -459,80 +459,28 @@ body.blog-detail-body {
     font-weight: 600;
 }
 
-.blog-detail-body .comments-intro {
+.blog-detail-body .blog-feedback-note {
     margin: 0;
     color: var(--reader-muted);
     font-size: 13px;
     line-height: 1.7;
 }
 
-.blog-detail-body .comment-form-card {
-    margin-top: 24px;
-    padding: 24px 25px;
-    border: 1px solid var(--reader-border);
-    border-radius: 5px;
-    background: #fbfcfa;
-}
-
-.blog-detail-body .form-label-custom {
-    display: block;
-    margin-bottom: 7px;
-    color: var(--reader-ink);
-    font-size: 12px;
-    font-weight: 650;
-}
-
-.blog-detail-body .form-control-custom {
-    width: 100%;
-    min-height: 42px;
-    padding: 11px 12px;
-    border: 1px solid #d5e0d6;
-    border-radius: 4px;
-    outline: none;
-    background: #fff;
-    color: var(--reader-body);
-    font-size: 13px;
-}
-
-.blog-detail-body .form-control-custom:focus {
-    border-color: var(--reader-ink);
-    outline: 2px solid rgba(25, 63, 48, 0.12);
-}
-
-.blog-detail-body textarea.form-control-custom {
-    min-height: 125px;
-    resize: vertical;
-}
-
-.blog-detail-body .comment-submit-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 14px;
-}
-
-.blog-detail-body .comments-disclaimer {
-    max-width: 400px;
-    margin: 0;
-    color: var(--reader-muted);
-    font-size: 11px;
-    line-height: 1.6;
-}
-
-.blog-detail-body .btn-submit-comment {
+.blog-detail-body .blog-feedback-link {
+    display: inline-flex;
+    margin-top: 16px;
     padding: 11px 18px;
-    border: 0;
-    border-radius: 4px;
+    border-radius: 9px;
     background: var(--reader-ink);
     color: #fff;
     font-size: 12px;
     font-weight: 700;
+    text-decoration: none;
 }
 
-.blog-detail-body .btn-submit-comment:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
+.blog-detail-body .blog-feedback-link:hover {
+    background: #236b48;
+    color: #fff;
 }
 
 /* 06 · Lightweight reading sidebar */
@@ -923,13 +871,9 @@ body.blog-detail-body {
         font-size: 20px;
     }
 
-    .blog-detail-body .blog-comments-section {
+    .blog-detail-body .blog-feedback-section {
         margin-top: 38px;
         padding-top: 31px;
-    }
-
-    .blog-detail-body .comment-form-card {
-        padding: 19px 16px;
     }
 
     .blog-detail-body .blog-detail-sidebar {

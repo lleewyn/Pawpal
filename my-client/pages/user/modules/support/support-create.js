@@ -45,6 +45,8 @@ export async function initSupportCreate() {
     const selectOrder=autocomplete('orderSearch','orderSelect','orderOptions','orders',o=>`${o.id} — ${o.products?.[0]?.name || ''}`);
     const params=new URLSearchParams(location.hash.split('?')[1] || '');
     if(['service','order','payment','other'].includes(params.get('type')))type.value=params.get('type');showType();
+    const subject=params.get('subject');
+    if(subject)get('ticketTitle').value=subject.trim().slice(0,get('ticketTitle').maxLength);
     for(const [param,kind,select] of [['bookingId','bookings',selectBooking],['orderId','orders',selectOrder]]){
         const id=params.get(param);if(!id)continue;
         try{const rows=await API.getContextChoices(user,kind,{id});if(!closed&&form.isConnected&&rows[0])select(rows[0]);}

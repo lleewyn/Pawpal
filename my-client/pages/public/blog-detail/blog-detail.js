@@ -308,13 +308,35 @@
         }).join('');
     }
 
+    function setupArticleFeedback(blog) {
+        const section = byId('blogFeedbackSection');
+        const link = byId('blogFeedbackLink');
+        const params = new URLSearchParams({ type: 'other', subject: `Góp ý bài viết: ${blog.title}` });
+        const supportUrl = `/user#support-create?${params}`;
+        const loginUrl = `/login?${new URLSearchParams({ redirect: supportUrl })}`;
+        link.href = loginUrl;
+        section.hidden = false;
+
+        const client = window.getSupabaseClient?.() || window.SupabaseClient;
+        let refreshVersion = 0;
+        async function refreshLink() {
+            const version = ++refreshVersion;
+            const result = await client?.auth?.getSession().catch(() => null);
+            if (version !== refreshVersion) return;
+            const signedIn = Boolean(result?.data?.session?.user);
+            link.href = signedIn ? supportUrl : loginUrl;
+            link.textContent = signedIn ? 'Gửi góp ý' : 'Đăng nhập để gửi góp ý';
+        }
+        document.addEventListener('auth_state_changed', refreshLink);
+        void refreshLink();
+    }
+
     async function initBlogDetail() {
         const query = new URLSearchParams(window.location.search);
         const slug = query.get('slug');
         const id = query.get('id');
         setupShare();
         setupReadProgress();
-        byId('commentSubmitForm')?.addEventListener('submit', (event) => event.preventDefault());
         try {
             if (!slug && !id) {
                 throw new Error('Không có mã bài viết');
@@ -326,9 +348,9 @@
                 byId('blog-content').innerHTML = '<p>Bài viết này không có sẵn. <a href="/blog">Quay về Cẩm nang</a>.</p>';
                 byId('blogHeroCatWrap').hidden = true;
                 byId('blog-hero-cover').hidden = true;
-                byId('blogCommentsSection').hidden = true;
             } else {
                 renderArticle(blog);
+                setupArticleFeedback(blog);
                 const loader = window.DataLoader;
                 if (loader) loader.whenNearViewport(byId('sidebarTrendingList') || byId('related-posts-container'), () => {
                     void loader.loadBlogs({includeContent:false}).then(others => {
@@ -346,7 +368,7 @@
             byId('breadcrumbCurrentTitle').textContent = 'Không thể tải nội dung';
             byId('blog-content').innerHTML = '<p>Dữ liệu Cẩm nang chưa khả dụng. Bạn có thể <a href="/blog">quay lại danh sách bài viết</a> và thử lại sau.</p>';
             byId('blog-hero-cover').hidden = true;
-            byId('blogCommentsSection').hidden = true;
+            byId('blogFeedbackSection').hidden = true;
         } finally {
             const main = document.querySelector('.blog-detail-main');
             main?.classList.remove('blog-loading');

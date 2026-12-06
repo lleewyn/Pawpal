@@ -13,8 +13,51 @@
 -   **Commit chatbot gần nhất trong phạm vi audit:**
     `976830b303f9faa107a74ba044a01eeef388adc4`
 -   **Ngày lập:** 2026-12-06
--   **Trạng thái:** Đề xuất kỹ thuật; chưa sửa source code và chưa triển
-    khai thay đổi trong tài liệu này.
+-   **Trạng thái:** Đã sửa và kiểm thử cục bộ những hạng mục ghi trong
+    mục kết quả dưới đây. Phần đề xuất ban đầu được giữ làm backlog.
+
+## Kết quả thực hiện và phản biện với Gemini
+
+- **An toàn.** Bot phân biệt dấu hiệu hiện tại, đã qua, giả định, phủ
+  định và dấu hiệu của thú cưng khác. Gemini chỉ được đề xuất cách hỏi
+  về một dấu hiệu hiện tại còn mơ hồ, với bằng chứng phù hợp. Cảnh báo
+  đã được quy tắc xác nhận đi thẳng tới luồng an toàn.
+- **Hiểu yêu cầu.** Một câu chỉ hỏi phí sẽ được hỏi rõ dịch vụ hoặc
+  sản phẩm. AI kiểm tra căn cứ riêng cho từng ý trong câu hỏi nhiều ý.
+  Yêu cầu chuẩn bị có thể dùng FAQ đã duyệt và câu ngoài phạm vi có
+  phản hồi riêng khi không tìm được nguồn phù hợp. Phần sinh câu trả lời
+  chặn lời xác nhận nghiệp vụ thiếu căn cứ ngay cả khi đứng sau câu
+  nói chưa xác nhận.
+- **Ngữ cảnh.** Bot ngắt việc kế thừa cân nặng hoặc dấu hiệu sức khỏe
+  khi phát hiện khách đổi bé, gồm trường hợp đổi giữa hai bé cùng loài
+  được nêu rõ. Khách có thể quay lại hỏi tiến độ khoản bị trừ sau khi
+  vừa trao đổi về sức khỏe. Việc nối mạch dựa trên lượt gần đây và
+  không xác nhận rằng một yêu cầu hỗ trợ đã được tạo.
+- **Cảm xúc.** Bộ phân loại độc lập chỉ nhận lượt hiện tại đã che các
+  trường nhạy cảm. Kết quả hợp lệ chỉ điều chỉnh giọng trả lời FAQ.
+  Cờ `PAWPAL_PUBLIC_EMOTION_AI` mặc định tắt.
+- **Phản biện.** Gemini đưa ba ca về hỏi giá thiếu dịch vụ, đổi từ
+  Poodle sang Corgi và tiền sử bệnh của thú cưng khác. Trong vòng rà
+  lại, ca “Không phải cấp cứu, chỉ hỏi giá tắm cho bé” tái hiện thêm
+  một cảnh báo sai. Sau khi sửa, cả câu này và biến thể có dấu hiệu
+  cấp cứu thật đều được kiểm thử.
+- **Kiểm thử.** Bộ hồi quy đạt 128 ca. Benchmark cục bộ đạt trên 58
+  câu đã gán nhãn, với 0 báo động khẩn cấp sai và 0 bỏ sót trong tập
+  này. Tám ca phản biện có sẵn trong benchmark cũng đạt. Các chỉ số
+  benchmark hiện đo quy tắc và định tuyến, chưa đo độ chính xác của
+  Gemini khi chạy thật. Đã thêm benchmark vào quy trình CI.
+- **Minh chứng.** Kiểm thử Chrome chạy giao diện và gateway thật với
+  dữ liệu thử. Đã chụp và mở lại cả chín ảnh trên máy tính và điện thoại.
+  [Toàn bộ ảnh minh chứng](artifacts/chatbot-improvements/) ·
+  [Cảnh báo theo ngữ cảnh](artifacts/chatbot-improvements/06-gia-dinh-va-thu-cung-khac.png) ·
+  [Hỏi rõ khi thiếu thông tin giá](artifacts/chatbot-improvements/07-hoi-ro-dich-vu-khi-hoi-gia.png) ·
+  [Phản hồi góp ý trên điện thoại](artifacts/chatbot-improvements/08-phan-hoi-gop-y-tren-di-dong.png) ·
+  [Kết quả benchmark](artifacts/chatbot-improvements/benchmark.json).
+- **Còn lại.** Cần đánh giá model trực tiếp trên tập holdout lớn hơn,
+  bổ sung lưu bền nhiều vấn đề và cảnh báo an toàn cho cả khách lẫn
+  nhân viên, và theo dõi chất lượng trên môi trường chạy thật. Phiên
+  kiểm thử này chạy cục bộ và không chạy lệnh triển khai hay migration.
+  Tắt cờ cảm xúc sẽ quay về giọng điệu theo quy tắc.
 
 ------------------------------------------------------------------------
 
