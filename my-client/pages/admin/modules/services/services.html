@@ -81,7 +81,7 @@
 <option value="in_progress">Đang thực hiện</option>
 <option value="completed">Đã hoàn tất</option>
 <option value="cancelled">Đã hủy</option>
-<option value="no_show">Vắng mặt</option>
+<option value="no_show">Đã hủy (Khách không đến)</option>
 </select>
 </div>
 <div class="filter-dropdown-group">
@@ -936,9 +936,9 @@
 </select>
 </div>
 <div class="form-group-item" id="reviewModerationFields" hidden>
-<label class="form-label-clean" for="reviewPublicationStatus">Trạng thái công bố</label>
+<label class="form-label-clean" for="reviewPublicationStatus">Hiển thị đánh giá</label>
 <select class="admin-select" id="reviewPublicationStatus">
-<option value="pending">Chờ duyệt</option><option value="published">Công bố</option><option value="hidden">Ẩn</option><option value="rejected">Không duyệt</option>
+<option value="published">Hiển thị công khai</option><option value="hidden">Ẩn đánh giá</option>
 </select>
 <label class="form-label-clean" for="reviewModerationReason">Lý do <span style="color:#DC2626">*</span></label>
 <textarea class="admin-input" id="reviewModerationReason" rows="3" maxlength="2000"></textarea>

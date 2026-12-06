@@ -790,7 +790,7 @@ function renderReviewsPage() {
                             ${variantText ? `<span class="review-variant-tag">Phân loại: ${escapeServiceHTML(variantText)}</span>` : ''}
                         </div>
                         <div class="review-content">
-                            <p class="review-text">${escapeServiceHTML(r.content)}</p>
+                            ${r.content?.trim() ? `<p class="review-text">${escapeServiceHTML(r.content)}</p>` : ''}
                             ${r.hasMedia && r.media && r.media.length > 0 ? `
                             <div class="review-media-list">
                                 ${r.media.map(img => `<img src="${img}" alt="Ảnh đánh giá" class="review-media-thumb" onclick="openReviewImageLightbox('${img}')" title="Bấm để xem ảnh phóng to">`).join('')}

@@ -841,7 +841,7 @@ function buildCareLogShowcaseHtml(session) {
                 ${hasReview ? `
                 <div class="submitted-review-view">
                     <div class="submitted-review-stars">${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}</div>
-                    <p class="m-0">${escapeHtml(reviewText || 'Dịch vụ rất tốt, bé được chăm sóc chu đáo!')}</p>
+                    ${reviewText.trim() ? `<p class="m-0">${escapeHtml(reviewText)}</p>` : ''}
                 </div>` : `
                 <div class="user-review-input-group">
                     <textarea class="user-review-textarea" id="txtUserReview" placeholder="Chia sẻ cảm nhận của bạn về trải nghiệm của bé tại PawPal...">${escapeHtml(reviewText)}</textarea>

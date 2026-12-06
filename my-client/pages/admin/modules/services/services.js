@@ -778,7 +778,7 @@
     const allowed=()=>window.PawpalAdminAccess?.isStaff()&&PawpalAdminAccess.state.user.permissions.includes('work.cashier.collect');
     const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node;};
     const money=value=>new Intl.NumberFormat('vi-VN').format(Number(value))+' đ';
-    const statuses={pending:'Chờ xác nhận',confirmed:'Đã xác nhận',checked_in:'Đã đón bé',in_progress:'Đang thực hiện',completed:'Hoàn thành',cancelled:'Đã hủy',no_show:'Khách không đến'};
+    const statuses={pending:'Chờ xác nhận',confirmed:'Đã xác nhận',checked_in:'Đã đón bé',in_progress:'Đang thực hiện',completed:'Hoàn thành',cancelled:'Đã hủy',no_show:'Đã hủy (Khách không đến)'};
     const frames=new Set();let dialog;
     async function read(appointmentId){const{data,error}=await getSupabaseClient().rpc('get_staff_service_receipt',{p_appointment_id:appointmentId});if(error)throw error;if(data?.appointment_id!==appointmentId||!data.appointment_code||!Array.isArray(data.lines)||!['subtotal','line_discount','voucher_discount','adjustment','total','collected','refunded','remaining'].every(key=>data[key]!=null&&Number.isFinite(Number(data[key])))||data.lines.some(line=>!line.id||!['quantity','unit_price','discount','total'].every(key=>line[key]!=null&&Number.isFinite(Number(line[key])))))throw Error('invalid_receipt');return data;}
     function sheet(data,lines){
@@ -1340,7 +1340,7 @@ rowActions:Object.fromEntries(['service_items','care_logs'].map(kind=>[kind,{ena
                 return '<span class="admin-badge badge-neutral">Đã hủy</span>';
             case 'no_show':
             case 'vang_mat':
-                return '<span class="admin-badge badge-danger">Vắng mặt</span>';
+                return '<span class="admin-badge badge-danger">Đã hủy (Khách không đến)</span>';
             default:
                 return `<span class="admin-badge badge-neutral">${status || 'Chưa rõ'}</span>`;
         }

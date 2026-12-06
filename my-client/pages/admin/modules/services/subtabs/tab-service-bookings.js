@@ -824,7 +824,7 @@
             if(newStatus==='confirmed'&&booking.requestedStaffId&&['pending','awaiting_customer'].includes(booking.staffConfirmationStatus)){openChangeStaffModal(booking.id);return false;}
             await PawpalServices.updateBooking(booking, 'status', newStatus, reason.trim());
             if (newStatus !== 'cancelled') {
-                const labels = {confirmed:'Đã xác nhận', checked_in:'Đã tiếp nhận', no_show:'Vắng mặt'};
+                const labels = {confirmed:'Đã xác nhận', checked_in:'Đã tiếp nhận', no_show:'Đã hủy (Khách không đến)'};
                 PawpalServices.showToast(`Đã lưu trạng thái ${labels[newStatus]} cho lịch hẹn ${booking.id}.`);
             }
             return true;

@@ -198,8 +198,9 @@ export const API = {
                     throw new Error('Không thể đối soát số tiền lịch hẹn. Vui lòng tải lại.');
                 }
                 const total = Number(summary.total), netPaid = Number(summary.net_paid);
+                const bookingStatus = mapAppointmentStatus(b.appointment_status);
                 const paymentStatus = total > 0 && netPaid >= total ? 'paid' : netPaid > 0 ? 'partial' :
-                    (b.appointment_status === 'cancelled' ? 'cancelled' : 'pending');
+                    (bookingStatus === 'cancelled' ? 'cancelled' : 'pending');
 
                 const localStart = b.scheduled_start_at ? vietnamDateTimeInput(b.scheduled_start_at) : '';
                 const dateStr = localStart.slice(0,10);
@@ -217,9 +218,9 @@ export const API = {
                     updatedAt:       b.updated_at,
                     netPaid,
                     reviewedItemIds: summary.reviewed_item_ids || [],
-                    status:          mapAppointmentStatus(b.appointment_status),
+                    status:          bookingStatus,
                     bookingStatus:   b.appointment_status,
-                    staffRequest:    ['accepted','in-progress','completed','cancelled'].includes(mapAppointmentStatus(b.appointment_status)) ? null : summary.staff_request ? { ...summary.staff_request, status: b.staff_confirmation_status || summary.staff_request.status } : null,
+                    staffRequest:    ['accepted','in-progress','completed','cancelled'].includes(bookingStatus) ? null : summary.staff_request ? { ...summary.staff_request, status: b.staff_confirmation_status || summary.staff_request.status } : null,
                     contactPhone:    summary.contact_phone || null,
                     staff:           b.staff?.full_name || summary.staff_request?.requested_staff_name || summary.logistics?.staff_name || '',
                     staffId:         b.staff_id || summary.staff_request?.requested_staff_id || null,

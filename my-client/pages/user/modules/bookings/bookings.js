@@ -20,7 +20,8 @@ export const statusLabels = {
     da_hoan_tat: 'Hoàn thành',
     da_huy: 'Đã hủy',
     da_het_han: 'Đã hết hạn',
-    vang_mat: 'Vắng mặt',
+    vang_mat: 'Đã hủy (Khách không đến)',
+    no_show: 'Đã hủy (Khách không đến)',
     pending: 'Chờ xác nhận',
     upcoming: 'Đã xác nhận',
     confirmed: 'Đã xác nhận',
@@ -29,6 +30,14 @@ export const statusLabels = {
     completed: 'Hoàn thành',
     cancelled: 'Đã hủy'
 };
+
+export function getBookingStatusLabel(booking, status) {
+    const rawStatus = String(booking.bookingStatus || booking.status || '').toLowerCase();
+    const label = ['no_show', 'vang_mat'].includes(rawStatus)
+        ? statusLabels[rawStatus]
+        : statusLabels[status] || status;
+    return staffRequestLabel(booking.staffRequest, label);
+}
 
 const statusAliases = {
     pending: ['pending', 'cho_xac_nhan', 'dang_giu_cho'],
@@ -382,7 +391,7 @@ function createBookingCard(booking) {
                 <div class="booking-alert-note ${isChangeLimited ? 'limit-reached' : ''}">Đã đổi lịch: ${changeCount}/2 lần${isChangeLimited ? ' — Đã dùng lần đổi trực tuyến cuối cùng. Vui lòng liên hệ cửa hàng nếu cần đổi thêm.' : ''}</div>
             </div>
             <div class="booking-status-price-col">
-                <span class="booking-badge-status status-${normalizedStatus}">${escapeHtml(staffRequestLabel(booking.staffRequest,statusLabels[normalizedStatus] || normalizedStatus))}</span>
+                <span class="booking-badge-status status-${normalizedStatus}">${escapeHtml(getBookingStatusLabel(booking, normalizedStatus))}</span>
                 <span class="booking-price-value">${formatPrice(booking.price || 0)}</span>
             </div>
         </div>

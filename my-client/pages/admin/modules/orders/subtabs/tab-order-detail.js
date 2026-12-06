@@ -270,11 +270,12 @@
             }
 
             const statusMap = {
-                pending: { label: "Chờ duyệt", cls: "badge-warning" },
-                approved: { label: "Đã duyệt", cls: "badge-paid" },
-                published: { label: "Đã công bố", cls: "badge-paid" },
+                pending: { label: "Đã gửi", cls: "badge-neutral" },
+                approved: { label: "Công khai", cls: "badge-paid" },
+                published: { label: "Công khai", cls: "badge-paid" },
+                da_duyet: { label: "Công khai", cls: "badge-paid" },
                 hidden: { label: "Đã ẩn", cls: "badge-cancelled" },
-                rejected: { label: "Không duyệt", cls: "badge-cancelled" }
+                rejected: { label: "Đã ẩn", cls: "badge-cancelled" }
             };
 
             block.style.display = "block";

@@ -208,7 +208,7 @@
                         <span class="admin-badge ${isReplied ? 'badge-success' : 'badge-warning'}">
                             ${isReplied ? 'Đã phản hồi' : 'Chờ phản hồi'}
                         </span>
-                        <div style="color:var(--text-muted);font-size:11.5px;margin-top:2px">${esc(({pending:'Chờ duyệt',published:'Đã công bố',approved:'Đã công bố',da_duyet:'Đã công bố',hidden:'Đã ẩn',rejected:'Không duyệt'})[r.publicationStatus]||'Chờ duyệt')}</div>
+                        <div style="color:var(--text-muted);font-size:11.5px;margin-top:2px">${['hidden','rejected'].includes(r.publicationStatus) ? 'Đã ẩn' : r.publicationStatus === 'pending' ? 'Đã gửi' : 'Công khai'}</div>
                     </td>
                     <td style="text-align: center;">
                         <button type="button" class="admin-btn admin-btn-secondary btn-sm btn-reply-review" data-review-id="${esc(r.id)}" style="padding: 4px 10px; font-size: 12px;">
@@ -361,7 +361,7 @@
         if(moderation){
             moderation.hidden=window.PAWPAL_SERVICE_REVIEW_MODERATION_ENABLED===false;
             const status=document.getElementById('reviewPublicationStatus'),reason=document.getElementById('reviewModerationReason'),error=document.getElementById('reviewModerationError'),save=document.getElementById('btnModerateServiceReview');
-            status.value=({approved:'published',da_duyet:'published'})[review.publicationStatus]||review.publicationStatus||'pending';
+            status.value = ['hidden','rejected'].includes(review.publicationStatus) ? 'hidden' : 'published';
             reason.value='';error.textContent='';let request=null;
             save.onclick=async()=>{
                 if(save.disabled || modal.getAttribute('data-review-id')!==reviewId)return;
@@ -379,7 +379,7 @@
                     request=null;
                     if(modal.getAttribute('data-review-id')!==reviewId)return;
                     error.textContent='';
-                    PawpalServices.showToast?.('Đã lưu trạng thái công bố.');
+                    PawpalServices.showToast?.('Đã lưu chế độ hiển thị.');
                     save.textContent = 'Đang cập nhật…';
                     try{await refreshReviews();}
                     catch{error.textContent='Chưa tải được danh sách đánh giá mới.';}

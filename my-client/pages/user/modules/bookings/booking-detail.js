@@ -6,8 +6,8 @@ import { parseVietnamDateTimeInput } from '/scripts/shared/booking-time.mjs';
 import {createReviewMediaEditor} from '/scripts/shared/review-media.mjs';
 import {createEvidenceGallery} from '/scripts/shared/evidence-gallery.mjs';
 import {createCareMediaReader} from '/scripts/shared/care-media-reader.mjs';
-import {staffRequestLabel,renderBookingStaffRequest} from '/scripts/shared/booking-staff-request.mjs';
-import { statusLabels, formatDate, formatPrice, openBookingCancelModal, openBookingMoveModal } from './bookings.js';
+import {renderBookingStaffRequest} from '/scripts/shared/booking-staff-request.mjs';
+import { getBookingStatusLabel, formatDate, formatPrice, openBookingCancelModal, openBookingMoveModal } from './bookings.js';
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 
 
@@ -108,7 +108,7 @@ export async function init() {
         if (currentBooking && loadingContainer?.isConnected) {
             stopDetailRealtime = watchCustomerTables(db, currentBooking.userId, ['appointment','appointment_item','payment','review','review_media','hotel_booking','taxi_trip','appointment_record','appointment_adjustment','care_log'], async () => {
                 if (!loadingContainer.isConnected) { stopDetailRealtime?.(); stopDetailRealtime = null; return; }
-                const dirty = [...loadingContainer.querySelectorAll('#serviceReviewForm textarea,#serviceReviewForm select')].some(el => el.value.trim()) || [...serviceReviewEditors.values()].some(editor=>editor.hasDraft()) || Boolean(loadingContainer.querySelector('#btnSubmitServiceReview:disabled'));
+                const dirty = [...loadingContainer.querySelectorAll('#serviceReviewForm textarea,#serviceReviewForm select')].some(el => el.value.trim()) || [...serviceReviewEditors.values()].some(editor=>editor.hasDraft()) || Boolean(loadingContainer.querySelector('#btnSubmitServiceReview:disabled, #serviceReviewForm input[type="radio"]:checked'));
                 try { await loadBookingDetail(bookingId, dirty); } catch { if(version===detailVersion && owner===detailOwner())showToast('Không thể cập nhật lịch hẹn. Vui lòng tải lại trang.', 'error'); }
             });
         }
@@ -220,16 +220,17 @@ function renderBookingDetail(booking) {
     const petWeight = booking.petWeight || booking.petInfo?.weight || '';
     const serviceName = booking.service || booking.serviceName || booking.selectedService?.name || 'Dịch vụ PawPal';
     const servicePackage = booking.package ? ` - ${booking.package}` : '';
+    const statusLabel = getBookingStatusLabel(booking, normalizedStatus);
 
     const headerBadge = document.getElementById('headerStatusBadge');
     if (headerBadge) {
         headerBadge.className = `admin-badge badge-${normalizedStatus}`;
-        headerBadge.textContent = staffRequestLabel(booking.staffRequest,statusLabels[normalizedStatus] || normalizedStatus);
+        headerBadge.textContent = statusLabel;
     }
 
     const statusInfo = document.getElementById('statusInfo');
     if (statusInfo) {
-        statusInfo.innerHTML = `<span class="admin-badge badge-${normalizedStatus}">${escapeHtml(staffRequestLabel(booking.staffRequest,statusLabels[normalizedStatus] || normalizedStatus))}</span>`;
+        statusInfo.innerHTML = `<span class="admin-badge badge-${normalizedStatus}">${escapeHtml(statusLabel)}</span>`;
     }
 
     const codeEl = document.getElementById('bookingCode');
@@ -426,12 +427,11 @@ async function renderServiceReviewSection(booking,valid=()=>true,actionValid=val
     const lines = (booking.items || []).filter(item => item.status === 'completed');
     const pending = lines.filter(item => !prior.has(item.id));
     const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-    const labels = {pending:'Chờ duyệt',published:'Đã công bố',approved:'Đã duyệt',da_duyet:'Đã duyệt',hidden:'Đã ẩn',rejected:'Không được duyệt'};
     section.querySelector('#serviceReviewStatus').textContent = pending.length ? 'Chưa đánh giá đủ' : 'Đã đánh giá';
     section.querySelector('.service-review-body').innerHTML = `${!pending.length ? '<p class="service-review-completed-notice" style="background:#EEF5F1;border:1px solid #C3DEC7;color:#236B48;padding:8px 12px;border-radius:9px;font-size:13px;margin:8px 0 14px;">Giao dịch này đã hoàn tất phản hồi.</p>' : ''}<form id="serviceReviewForm" onsubmit="return false;">${lines.map((line, index) => {
         const review = prior.get(line.id);
         return `<fieldset style="border:0;padding:12px 0"><legend style="font-size:16px">${esc(line.name)}</legend>${review ?
-            `<p style="color:#D97706;font-size:15px;letter-spacing:1px;margin:4px 0;">${'★'.repeat(review.rating)}${'☆'.repeat(5 - review.rating)} <strong style="color:#203A2C;font-size:13px;margin-left:4px;">${review.rating}/5</strong> — <span style="color:#4F7A65;font-size:12.5px;">${esc(labels[review.review_status] || 'Đã tiếp nhận')}</span></p><p>${esc(review.review_content)}</p><div data-service-review-gallery="${review.id}"></div>${review.shop_reply ? `<p><strong>Phản hồi cửa hàng</strong></p><p>${esc(review.shop_reply)}</p>` : ''}` :
+            `<p style="color:#D97706;font-size:15px;letter-spacing:1px;margin:4px 0;">${'★'.repeat(review.rating)}${'☆'.repeat(5 - review.rating)} <strong style="color:#203A2C;font-size:13px;margin-left:4px;">${review.rating}/5</strong> — <span style="color:#4F7A65;font-size:12.5px;">${['hidden','rejected'].includes(review.review_status) ? 'Đã ẩn' : 'Đã gửi'}</span></p>${review.review_content?.trim() ? `<p>${esc(review.review_content)}</p>` : ''}<div data-service-review-gallery="${review.id}"></div>${review.shop_reply ? `<p><strong>Phản hồi cửa hàng</strong></p><p>${esc(review.shop_reply)}</p>` : ''}` :
             `<label style="font-weight:600;margin-bottom:6px;display:block;">Mức đánh giá <span style="color:#DC2626">*</span></label>
         <div class="batch-star-group">
           <div class="star-picker" role="radiogroup" aria-label="Mức đánh giá từ 1 đến 5 sao">
@@ -449,7 +449,7 @@ async function renderServiceReviewSection(booking,valid=()=>true,actionValid=val
           <span class="batch-star-emotion" data-star-emotion="${line.id}">Chưa chọn mức đánh giá</span>
           <input type="hidden" id="serviceRating${index}" data-service-rating="${line.id}" value="">
         </div>
-        <label for="serviceContent${index}" style="margin-top:12px;font-weight:600;display:block;">Nhận xét <span style="color:#DC2626">*</span></label><textarea class="form-control" id="serviceContent${index}" data-service-content="${line.id}" maxlength="3000" rows="3" placeholder="Chia sẻ cảm nhận chân thật của bạn về dịch vụ..." required></textarea><div data-service-review-media="${line.id}"></div>`}</fieldset>`;
+        <label for="serviceContent${index}" style="margin-top:12px;font-weight:600;display:block;">Nhận xét (không bắt buộc)</label><textarea class="form-control" id="serviceContent${index}" data-service-content="${line.id}" maxlength="3000" rows="3" placeholder="Chia sẻ cảm nhận chân thật của bạn về dịch vụ..."></textarea><div data-service-review-media="${line.id}"></div>`}</fieldset>`;
     }).join('')}<p id="serviceReviewError" role="alert" style="color:#DC2626"></p>${pending.length ? '<p style=\"color:#4F7A65;font-size:12.5px;margin:8px 0;\">Đánh giá của bạn sẽ được hiển thị công khai trên trang dịch vụ.</p><button type="button" class="btn-detail-action btn-action-primary-green" id="btnSubmitServiceReview">Gửi đánh giá</button>' : ''}${!lines.length ? '<p>Chưa có dòng dịch vụ hoàn thành để đánh giá.</p>' : ''}</form>`;
     const form = section.querySelector('form');
     form.addEventListener('submit', e => e.preventDefault());
@@ -482,7 +482,11 @@ async function renderServiceReviewSection(booking,valid=()=>true,actionValid=val
         const media=await db.from('review_media').select('review_id,image_url,media_asset_id').in('review_id',reviews.map(r=>r.id));
         if(!valid()||mediaVersion!==serviceReviewGeneration)return;
         if(media.error){section.querySelector('#serviceReviewError').textContent='Chưa tải được ảnh đánh giá. Vui lòng tải lại trang.';}
-        else await Promise.all([...section.querySelectorAll('[data-service-review-gallery]')].map(root=>{const gallery=createEvidenceGallery({root,db});serviceReviewGalleries.push(gallery);return gallery.render((media.data||[]).filter(r=>r.review_id===root.dataset.serviceReviewGallery).map(r=>({...r,media_url:r.image_url})));}));
+        else await Promise.all([...section.querySelectorAll('[data-service-review-gallery]')].map(root=>{
+            const images=(media.data||[]).filter(r=>r.review_id===root.dataset.serviceReviewGallery).map(r=>({...r,media_url:r.image_url}));
+            if(!images.length)return;
+            const gallery=createEvidenceGallery({root,db});serviceReviewGalleries.push(gallery);return gallery.render(images);
+        }));
     }
     if (button) button.onclick = async () => {
         if(button.disabled || !actionValid() || !section.isConnected)return;
@@ -494,8 +498,9 @@ async function renderServiceReviewSection(booking,valid=()=>true,actionValid=val
             const payload = pending.map(line => {
                 const rating = Number(section.querySelector(`[data-service-rating="${line.id}"]`).value);
                 const content = section.querySelector(`[data-service-content="${line.id}"]`).value.trim();
-                if (!Number.isInteger(rating) || rating < 1 || rating > 5 || !content || content.length > 3000) throw Error('Vui lòng chọn mức đánh giá và nhập nhận xét cho từng dịch vụ.');
-                return {id: ids.get(line.id), line_id: line.id, rating, content};
+                if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw Error('Vui lòng chọn từ 1 đến 5 sao cho từng dịch vụ.');
+                if (content.length > 3000) throw Error('Nhận xét tối đa 3.000 ký tự.');
+                return {id: ids.get(line.id), line_id: line.id, rating, content: content || null};
             });
             for(const line of pending){sessionStorage.setItem(reviewKey(line),ids.get(line.id));if(sessionStorage.getItem(reviewKey(line))!==ids.get(line.id))throw Error('Không thể giữ mã đánh giá để thử lại an toàn.');}
             locked=[...form.querySelectorAll('input,select,textarea')].map(el=>[el,el.disabled]);locked.forEach(([el])=>el.disabled=true);form.querySelectorAll('[data-service-review-media]').forEach(root=>root.inert=true);

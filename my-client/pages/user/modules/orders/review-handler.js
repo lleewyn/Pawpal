@@ -4,7 +4,7 @@
  const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const db=()=>global.getSupabaseClient?.()||global.SupabaseClient;
  let generation=0,editors=new Map(),galleries=[];
- function hasDraft(){const form=document.getElementById('sales-review-form');return [...editors.values()].some(editor=>editor.hasDraft())||Boolean(form?.querySelector('#sales-review-submit:disabled'))||[...form?.querySelectorAll('select,textarea')||[]].some(el=>el.value.trim());}
+ function hasDraft(){const form=document.getElementById('sales-review-form');return [...editors.values()].some(editor=>editor.hasDraft())||Boolean(form?.querySelector('#sales-review-submit:disabled, input[type="radio"]:checked'))||[...form?.querySelectorAll('select,textarea')||[]].some(el=>el.value.trim());}
  function dispose(){generation++;editors.forEach(e=>e.close());editors.clear();galleries.forEach(g=>g.clear());galleries=[];}
  async function init(orderId,products,force=false){
   let section=document.getElementById('order-review-container');
@@ -25,7 +25,7 @@
     <form id="sales-review-form" onsubmit="return false;">${products.map((p,index)=>{
      const prior=byLine.get(p.lineId);
      return `<fieldset style="border:none;padding:0;margin:16px 0"><legend style="font-size:16px;color:#236B48">${escapeHtml(p.name)} — ${escapeHtml(p.sku||'')}</legend>${prior?
-      `<p style="color:#D97706;font-size:15px;letter-spacing:1px;margin:4px 0;">${'★'.repeat(prior.rating)}${'☆'.repeat(5 - prior.rating)} <strong style="color:#203A2C;font-size:13px;margin-left:4px;">${prior.rating}/5</strong> — <span style="color:#4F7A65;font-size:12.5px;">${escapeHtml(({pending:'Chờ duyệt',published:'Đã công bố',approved:'Đã duyệt',hidden:'Đã ẩn',rejected:'Không được duyệt'})[prior.review_status]||'Đã tiếp nhận')}</span></p><p>${escapeHtml(prior.review_content)}</p><div data-review-gallery="${prior.id}"></div>`:
+      `<p style="color:#D97706;font-size:15px;letter-spacing:1px;margin:4px 0;">${'★'.repeat(prior.rating)}${'☆'.repeat(5 - prior.rating)} <strong style="color:#203A2C;font-size:13px;margin-left:4px;">${prior.rating}/5</strong> — <span style="color:#4F7A65;font-size:12.5px;">${['hidden','rejected'].includes(prior.review_status) ? 'Đã ẩn' : 'Đã gửi'}</span></p>${prior.review_content?.trim() ? `<p>${escapeHtml(prior.review_content)}</p>` : ''}<div data-review-gallery="${prior.id}"></div>`:
       `<label style="font-weight:600;margin-bottom:6px;display:block;">Mức đánh giá <span style="color:#DC2626">*</span></label>
        <div class="batch-star-group">
          <div class="star-picker" role="radiogroup" aria-label="Mức đánh giá từ 1 đến 5 sao">
@@ -43,7 +43,7 @@
          <span class="batch-star-emotion" data-star-emotion="${p.lineId}">Chưa chọn mức đánh giá</span>
          <input type="hidden" id="review-rating-${index}" data-review-rating="${p.lineId}" value="">
        </div>
-       <label for="review-content-${index}" style="margin-top:12px;font-weight:600;display:block;">Nhận xét <span style="color:#DC2626">*</span></label><textarea class="form-control" id="review-content-${index}" data-review-content="${p.lineId}" maxlength="3000" rows="3" placeholder="Chia sẻ cảm nhận chân thật của bạn về sản phẩm..." required></textarea><div data-review-media="${p.lineId}"></div>`}</fieldset>`;
+       <label for="review-content-${index}" style="margin-top:12px;font-weight:600;display:block;">Nhận xét (không bắt buộc)</label><textarea class="form-control" id="review-content-${index}" data-review-content="${p.lineId}" maxlength="3000" rows="3" placeholder="Chia sẻ cảm nhận chân thật của bạn về sản phẩm..."></textarea><div data-review-media="${p.lineId}"></div>`}</fieldset>`;
     }).join('')}<p id="sales-review-error" role="alert" style="color:#DC2626"></p>${pending.length?'<p style=\"color:#4F7A65;font-size:12.5px;margin:8px 0;\">Đánh giá của bạn sẽ được hiển thị công khai trên trang sản phẩm.</p><button type="button" class="btn-cta" id="sales-review-submit">Gửi đánh giá</button>':''}</form>`;
    section.querySelector('form').addEventListener('submit',e=>e.preventDefault());
    const [{createReviewMediaEditor},{createEvidenceGallery}]=await Promise.all([import('/scripts/shared/review-media.mjs'),import('/scripts/shared/evidence-gallery.mjs')]);
@@ -55,7 +55,11 @@
    if(response.data?.length){
     const media=await db().from('review_media').select('review_id,image_url,media_asset_id').in('review_id',response.data.map(r=>r.id));if(media.error)throw media.error;
     if(version!==generation||!section.isConnected)return;
-    await Promise.all([...section.querySelectorAll('[data-review-gallery]')].map(root=>{const gallery=createEvidenceGallery({root,db:db()});galleries.push(gallery);return gallery.render((media.data||[]).filter(r=>r.review_id===root.dataset.reviewGallery).map(r=>({...r,media_url:r.image_url})));}));
+    await Promise.all([...section.querySelectorAll('[data-review-gallery]')].map(root=>{
+     const images=(media.data||[]).filter(r=>r.review_id===root.dataset.reviewGallery).map(r=>({...r,media_url:r.image_url}));
+     if(!images.length)return;
+     const gallery=createEvidenceGallery({root,db:db()});galleries.push(gallery);return gallery.render(images);
+    }));
    }
    section.querySelector('form').addEventListener('input',()=>{section.querySelector('#sales-review-error').textContent='';});
     section.querySelector('form').addEventListener('change',e=>{
@@ -87,11 +91,11 @@
        if(ratingSelect)ratingSelect.focus();
        throw Error(!rawRating?'Vui lòng chọn mức đánh giá từ 1 đến 5 sao.':'Mức đánh giá không hợp lệ (chỉ chấp nhận từ 1 đến 5 sao).');
       }
-      if(!content){
-       if(contentTextarea)contentTextarea.focus();
-       throw Error('Vui lòng nhập nội dung nhận xét cho sản phẩm.');
+      if(content.length>3000){
+       contentTextarea.focus();
+       throw Error('Nhận xét tối đa 3.000 ký tự.');
       }
-      reviews.push({id:ids.get(p.lineId),line_id:p.lineId,rating,content});
+      reviews.push({id:ids.get(p.lineId),line_id:p.lineId,rating,content:content||null});
      }
      errorElement.textContent='';button.disabled=true;button.textContent='Đang gửi…';
      locked=[...section.querySelectorAll('input,select,textarea')].map(el=>[el,el.disabled]);locked.forEach(([el])=>el.disabled=true);section.querySelectorAll('[data-review-media]').forEach(root=>root.inert=true);

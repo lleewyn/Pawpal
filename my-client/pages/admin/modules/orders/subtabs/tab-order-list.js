@@ -1236,12 +1236,14 @@
         const save = document.getElementById('btnSubmitRmaTicket');
         const remainingMessage = document.getElementById('rmaAvailability');
         const existingButton = document.getElementById('btnOpenPendingRma');
+        const inspection = document.getElementById('rmaNewReturnInspection');
         const errorMessage = document.getElementById('rmaSaveError');
         const tbody = document.getElementById('rmaItemsTableBody');
         document.getElementById('formReturnRefund').reset();
         document.getElementById('rmaSolutionType').dispatchEvent(new Event('change'));
         state.rmaOrderSnapshot = null;
         save.disabled = true;
+        inspection.style.display = 'none';
         existingButton.hidden = true;
         existingButton.onclick = null;
         errorMessage.hidden = true;
@@ -1286,7 +1288,7 @@
                 const name=document.createElement('td');name.textContent=p.name+' - '+p.sku;
                 const availability = document.createElement('div');
                 availability.style.cssText = 'color:var(--text-muted);font-size:11.5px;margin-top:2px';
-                availability.textContent = remaining > 0 ? `Còn được đổi trả ${remaining}` : 'Đã có phiếu cho toàn bộ số lượng';
+                availability.textContent = remaining > 0 ? `Còn được đổi trả ${remaining}` : 'Toàn bộ số lượng đã nằm trong phiếu đổi trả';
                 name.append(availability);
                 const quantity=document.createElement('td');quantity.textContent=p.quantity;
                 const count=document.createElement('td'),input=document.createElement('input');input.type='number';input.className='admin-input rma-item-qty-input';input.value=remaining;input.min=remaining>0?1:0;input.max=remaining;input.step=1;input.disabled=remaining===0;input.setAttribute('aria-label','Số lượng trả '+p.name);count.append(input);
@@ -1298,12 +1300,14 @@
             state.rmaRequestId = crypto.randomUUID();
             state.rmaReturnId = crypto.randomUUID();
             save.disabled = !hasRemaining;
+            inspection.style.display = hasRemaining ? '' : 'none';
             remainingMessage.hidden = hasRemaining;
             if (!hasRemaining) {
                 remainingMessage.textContent = 'Đơn không còn số lượng để tạo phiếu mới. Kiểm tra các phiếu đổi trả trong hồ sơ đơn.';
                 const pending = requests.filter(request => ['pending', 'approved'].includes(request.request_status)
                     && !(Array.isArray(request.replacement) ? request.replacement.length : request.replacement));
                 if (pending.length === 1) {
+                    remainingMessage.textContent = 'Đơn đã có phiếu đổi trả đang chờ xử lý. Mở phiếu để xác nhận đã nhận và kiểm định hàng.';
                     existingButton.hidden = false;
                     existingButton.onclick = () => {
                         modal.classList.remove('active');
