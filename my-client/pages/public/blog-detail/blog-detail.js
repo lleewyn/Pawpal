@@ -308,27 +308,115 @@
         }).join('');
     }
 
-    function setupArticleFeedback(blog) {
-        const section = byId('blogFeedbackSection');
-        const link = byId('blogFeedbackLink');
-        const params = new URLSearchParams({ type: 'other', subject: `Góp ý bài viết: ${blog.title}` });
-        const supportUrl = `/user#support-create?${params}`;
-        const loginUrl = `/login?${new URLSearchParams({ redirect: supportUrl })}`;
-        link.href = loginUrl;
-        section.hidden = false;
-
+    function setupArticleComments(blog) {
         const client = window.getSupabaseClient?.() || window.SupabaseClient;
-        let refreshVersion = 0;
-        async function refreshLink() {
-            const version = ++refreshVersion;
+        const form = byId('blogCommentForm');
+        const login = byId('blogCommentLogin');
+        const input = byId('blogCommentText');
+        const submit = byId('blogCommentSubmit');
+        const feedback = byId('blogCommentFeedback');
+        const list = byId('blogCommentList');
+        const status = byId('blogCommentListStatus');
+        const more = byId('blogCommentMore');
+        const returnUrl = `/blog-detail?${new URLSearchParams({ slug: blog.slug })}#blogComments`;
+        login.href = `/login?${new URLSearchParams({ redirect: returnUrl })}`;
+        byId('blogComments').hidden = false;
+
+        let owner = null, pending = null, sending = false, cursor = null;
+        let authVersion = 0, listVersion = 0;
+        async function refreshAuth() {
+            const version = ++authVersion;
             const result = await client?.auth?.getSession().catch(() => null);
-            if (version !== refreshVersion) return;
-            const signedIn = Boolean(result?.data?.session?.user);
-            link.href = signedIn ? supportUrl : loginUrl;
-            link.textContent = signedIn ? 'Gửi góp ý' : 'Đăng nhập để gửi góp ý';
+            if (version !== authVersion) return;
+            const newOwner = result?.data?.session?.user?.id || null;
+            if (newOwner !== owner) {
+                pending = null;
+                form.reset();
+                feedback.textContent = '';
+                owner = newOwner;
+            }
+            form.hidden = !owner;
+            login.hidden = Boolean(owner);
         }
-        document.addEventListener('auth_state_changed', refreshLink);
-        void refreshLink();
+
+        async function loadComments(append = false) {
+            const version = ++listVersion;
+            const before = append ? cursor : null;
+            more.disabled = true;
+            status.textContent = 'Đang tải bình luận…';
+            try {
+                const { data, error } = await client.rpc('blog_comments_page', {
+                    p_post: blog.id, p_before_at: before?.created_at ?? null, p_before_id: before?.id ?? null
+                });
+                if (version !== listVersion) return;
+                if (error || !Array.isArray(data)) throw error || Error('invalid_comments');
+                const page = data.slice(0, 10);
+                if (!append) list.replaceChildren();
+                for (const comment of page) {
+                    const item = createElement('li', 'blog-comment-item');
+                    const meta = createElement('div', 'blog-comment-meta');
+                    const date = createElement('time', null, dateVN(comment.created_at));
+                    date.dateTime = comment.created_at;
+                    meta.append(createElement('strong', null, comment.display_name || 'Khách PawPal'), date);
+                    item.append(meta, createElement('p', 'blog-comment-text', comment.content));
+                    list.append(item);
+                }
+                cursor = data.length > 10 ? page.at(-1) : null;
+                more.hidden = !cursor;
+                more.textContent = 'Xem thêm bình luận';
+                status.textContent = list.childElementCount ? '' : 'Chưa có bình luận.';
+            } catch {
+                if (version !== listVersion) return;
+                cursor = before;
+                status.textContent = 'Không tải được bình luận.';
+                more.hidden = false;
+                more.textContent = 'Thử lại';
+            } finally {
+                if (version === listVersion) more.disabled = false;
+            }
+        }
+
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (!owner || sending) return;
+            const content = input.value.trim();
+            if (content.length < 2 || content.length > 2000) {
+                feedback.textContent = 'Nhập bình luận từ 2 đến 2.000 ký tự.';
+                input.focus();
+                return;
+            }
+            const author = owner;
+            if (pending?.content !== content) pending = { id: crypto.randomUUID(), content };
+            const requestId = pending.id;
+            sending = input.readOnly = submit.disabled = true;
+            feedback.textContent = 'Đang đăng bình luận…';
+            try {
+                const session = await client.auth.getSession();
+                if (author !== owner || session.data?.session?.user?.id !== author) {
+                    await refreshAuth();
+                    return;
+                }
+                const { data, error } = await client.rpc('create_blog_comment', { p_post: blog.id, p_id: requestId, p_content: content });
+                if (error || data !== requestId) throw error || Error('invalid_comment_result');
+                if (author === owner) {
+                    pending = null;
+                    form.reset();
+                    feedback.textContent = 'Đã đăng bình luận.';
+                }
+                await loadComments();
+            } catch (error) {
+                if (author !== owner) return;
+                if (error.code === '42501') feedback.textContent = 'Vui lòng đăng nhập bằng tài khoản khách hàng để bình luận.';
+                else if (error.message === 'blog_post_unavailable') feedback.textContent = 'Bài viết này hiện không nhận bình luận.';
+                else feedback.textContent = 'Chưa xác nhận được bình luận đã đăng. Bạn có thể thử lại.';
+            } finally {
+                sending = input.readOnly = submit.disabled = false;
+            }
+        });
+        more.addEventListener('click', () => void loadComments(Boolean(cursor)));
+        document.addEventListener('auth_state_changed', refreshAuth);
+        void refreshAuth();
+        void loadComments();
     }
 
     async function initBlogDetail() {
@@ -350,7 +438,7 @@
                 byId('blog-hero-cover').hidden = true;
             } else {
                 renderArticle(blog);
-                setupArticleFeedback(blog);
+                setupArticleComments(blog);
                 const loader = window.DataLoader;
                 if (loader) loader.whenNearViewport(byId('sidebarTrendingList') || byId('related-posts-container'), () => {
                     void loader.loadBlogs({includeContent:false}).then(others => {
@@ -368,7 +456,7 @@
             byId('breadcrumbCurrentTitle').textContent = 'Không thể tải nội dung';
             byId('blog-content').innerHTML = '<p>Dữ liệu Cẩm nang chưa khả dụng. Bạn có thể <a href="/blog">quay lại danh sách bài viết</a> và thử lại sau.</p>';
             byId('blog-hero-cover').hidden = true;
-            byId('blogFeedbackSection').hidden = true;
+            byId('blogComments').hidden = true;
         } finally {
             const main = document.querySelector('.blog-detail-main');
             main?.classList.remove('blog-loading');

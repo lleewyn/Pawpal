@@ -1,7 +1,8 @@
 export function safeLoginTarget(value, origin) {
     try {
         const url = new URL(value, origin);
-        if (!value || url.origin !== origin || !['/pages/user/', '/pages/user', '/user', '/user/'].includes(url.pathname)) return '/pages/user/#profile';
+        const allowed = ['/pages/user/', '/pages/user', '/user', '/user/', '/blog-detail', '/pages/public/blog-detail/blog-detail.html'];
+        if (!value || url.origin !== origin || !allowed.includes(url.pathname)) return '/pages/user/#profile';
         return url.pathname + url.search + url.hash;
     } catch { return '/pages/user/#profile'; }
 }

@@ -10,7 +10,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/styles/style.css?v=20261127_chat_scroll_2">
     <link rel="stylesheet" href="/pages/public/blog/blog.css">
-    <link rel="stylesheet" href="/pages/public/blog-detail/blog-detail.css?v=article-feedback-card">
+    <link rel="stylesheet" href="/pages/public/blog-detail/blog-detail.css?v=article-comments">
     <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.18/dist/lenis.min.js" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js" defer></script>
@@ -23,7 +23,7 @@
     <script src="/scripts/shared/components.js?v=20261127_chat_scroll_2" defer></script>
     <script type="module" src="/scripts/shared/main.js?v=20261127_chat_scroll_2"></script>
     <script type="module" src="/scripts/shared/auth.js"></script>
-    <script type="module" src="/pages/public/blog-detail/blog-detail.js"></script>
+    <script type="module" src="/pages/public/blog-detail/blog-detail.js?v=article-comments"></script>
 </head>
 <body class="blog-detail-body">
 
@@ -284,12 +284,21 @@
                     </div>
                     <div class="blog-end-note"><strong>PawPal Journal.</strong> Cảm ơn bạn đã dành thời gian tìm hiểu cách chăm sóc bé cưng.</div>
                 </div>
-                <section class="blog-feedback-section" id="blogFeedbackSection" aria-labelledby="blogFeedbackHeading" hidden>
-                    <div class="blog-feedback-copy">
-                        <h2 class="blog-feedback-title" id="blogFeedbackHeading">Góp ý về bài viết</h2>
-                        <p class="blog-feedback-note">Gửi riêng cho PawPal và xem phản hồi trong mục Hỗ trợ.</p>
-                    </div>
-                    <a class="blog-feedback-link" id="blogFeedbackLink" href="/login">Đăng nhập để gửi góp ý</a>
+                <section class="blog-comments" id="blogComments" aria-labelledby="blogCommentsHeading" hidden>
+                    <h2 class="blog-comments-title" id="blogCommentsHeading">Bình luận</h2>
+                    <a class="blog-comment-action" id="blogCommentLogin" href="/login" hidden>Đăng nhập để bình luận</a>
+                    <form class="blog-comment-form" id="blogCommentForm" hidden>
+                        <label for="blogCommentText" class="visually-hidden">Nội dung bình luận</label>
+                        <textarea id="blogCommentText" rows="3" minlength="2" maxlength="2000" required placeholder="Chia sẻ suy nghĩ của bạn về bài viết…"></textarea>
+                        <div class="blog-comment-form-footer">
+                            <span>Bình luận hiển thị công khai.</span>
+                            <button type="submit" class="blog-comment-action" id="blogCommentSubmit">Đăng bình luận</button>
+                        </div>
+                    </form>
+                    <p class="blog-comment-status" id="blogCommentFeedback" role="status"></p>
+                    <ul class="blog-comment-list" id="blogCommentList" aria-label="Bình luận về bài viết"></ul>
+                    <p class="blog-comment-status" id="blogCommentListStatus" role="status"></p>
+                    <button class="blog-comment-more" id="blogCommentMore" type="button" hidden>Xem thêm bình luận</button>
                 </section>
             </div>
             <aside class="blog-detail-sidebar" aria-label="Điều hướng bài viết">
