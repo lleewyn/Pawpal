@@ -75,6 +75,7 @@
     }
     function table(kind, rows, parent, options = {}) {
         const spec = columns[kind] || [], wrapper = el('div', null, 'table-responsive-wrapper'), table = el('table', null, 'admin-table');
+        if (kind === 'chat_queue') table.classList.add('workspace-chat-queue-table');
         const thead = document.createElement('thead'), tr = document.createElement('tr');
         spec.forEach(([name]) => tr.append(el('th', name)));
 

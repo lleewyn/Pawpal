@@ -65,7 +65,7 @@ async function staffCase(page) {
     await page.setViewportSize({width:390,height:844});
     await transcript.scrollIntoViewIfNeeded();
     assert.equal(await page.locator('#staffCopilotWorkspace').evaluate(node=>node.scrollWidth<=node.clientWidth),true);
-    await page.screenshot({path:path.join(output,'03-staff-nhap-tra-loi-di-dong.png'),animations:'disabled'});
+    await page.locator('.staff-copilot-main').screenshot({path:path.join(output,'03-staff-nhap-tra-loi-di-dong.png'),animations:'disabled'});
 }
 
 async function adminCase(page) {
@@ -182,12 +182,74 @@ async function staffTranscriptCase(page){
     await page.waitForFunction(()=>window.staffSend?.p_expected_updated_at==='v2');
 }
 
+async function staffTakeCase(page){
+    const available = randomUUID(), contested = randomUUID();
+    await page.route('**/scripts/shared/chat-media.mjs',async route=>route.fulfill({contentType:'text/javascript',
+        body:await readFile('my-client/scripts/shared/chat-media.mjs','utf8')}));
+    await page.evaluate(({available,contested,timestamp})=>{
+        window.takeRequests=[];
+        window.PawpalAdminAccess={state:{user:{permissions:['work.chat.handle']}},isAdmin:()=>false,isStaff:()=>true};
+        window.PawpalAdmin={renderTableSkeleton:()=>{},renderBlockSkeleton:(node,message)=>{node.textContent=message;}};
+        history.replaceState({},'','#tab-support-queue');
+        window.getSupabaseClient=()=>({auth:{getSession:async()=>({data:{session:{access_token:'fixture'}}})},rpc:async(name,args)=>{
+            if(name==='get_staff_chat_receipt')return {data:null};
+            if(name==='list_own_chat_media')return {data:[]};
+            if(name==='get_staff_workspace'){
+                if(args.p_kind==='chat_queue')return {data:{items:[
+                    {id:contested,status:'waiting_agent',created_at:'2026-12-06T03:00:00Z',updated_at:timestamp},
+                    {id:available,status:'waiting_agent',created_at:'2026-12-06T03:01:00Z',updated_at:timestamp}
+                ]}};
+                if(args.p_id===available&&args.p_kind==='conversations')return {data:{items:[{id:available,status:'agent_handling',updated_at:timestamp}]}};
+                if(args.p_id===available&&args.p_kind==='messages')return {data:{items:[
+                    {id:crypto.randomUUID(),sender_type:'system',content:'Nhân viên đã tiếp nhận hội thoại.',created_at:'2026-12-06T03:02:00Z'}
+                ]}};
+                throw Error('Yêu cầu đọc hội thoại ngoài phạm vi');
+            }
+            if(name!=='act_admin_chat')throw Error(name);
+            window.takeRequests.push(args);
+            if(args.p_conversation_id===contested)return {error:{code:'PT409'}};
+            if(args.p_conversation_id===available&&args.p_expected_updated_at===timestamp)return {data:args.p_request_id};
+            throw Error('Dữ liệu gửi lên chưa đúng');
+        }});
+    },{available,contested,timestamp});
+    const adminSource = await readFile(workDir+'admin.js','utf8');
+    const workspaceEnd = adminSource.indexOf('// admin.js -');
+    assert.ok(workspaceEnd>0);
+    await page.addScriptTag({content:adminSource.slice(0,workspaceEnd)});
+    await page.addScriptTag({content:await readFile(moduleDir+'chatbot.js','utf8')});
+    await page.evaluate(()=>{
+        const mount=()=>window.PawpalAdminViews.mount('Chatbot',document.querySelector('main'));
+        window.addEventListener('hashchange',mount);
+        return mount();
+    });
+
+    const competing = page.getByRole('row').filter({hasText:'10:00'});
+    await competing.getByLabel('Tác vụ tiếp nhận hội thoại').click();
+    await competing.getByRole('button',{name:'Tiếp nhận',exact:true}).click();
+    await competing.getByRole('alert').getByText('Hội thoại đã thay đổi hoặc có người tiếp nhận. Tải lại hàng chờ.').waitFor();
+    assert.equal(await page.locator('#staffChatReply').count(),0);
+    assert.equal(await competing.getByRole('cell').first().evaluate(cell=>getComputedStyle(cell).paddingRight),'12px');
+    await page.locator('main section').screenshot({path:path.join(output,'08-staff-tiep-nhan-trung.png'),animations:'disabled'});
+
+    const eligible = page.getByRole('row').filter({hasText:'10:01'});
+    await eligible.getByLabel('Tác vụ tiếp nhận hội thoại').click();
+    await eligible.getByRole('button',{name:'Tiếp nhận',exact:true}).click();
+    await page.locator('#staffChatReply').waitFor();
+    assert.equal(await page.getByText('Hội thoại được giao',{exact:true}).isVisible(),true);
+    assert.equal(await page.getByText('Nhân viên đã tiếp nhận hội thoại.',{exact:true}).isVisible(),true);
+    const requests = await page.evaluate(()=>window.takeRequests);
+    assert.deepEqual(requests.map(({p_conversation_id,p_expected_updated_at,p_action})=>[p_conversation_id,p_expected_updated_at,p_action]),
+        [[contested,timestamp,'take'],[available,timestamp,'take']]);
+    assert.notEqual(requests[0].p_request_id,requests[1].p_request_id);
+    await page.screenshot({path:path.join(output,'09-staff-da-tiep-nhan.png'),animations:'disabled'});
+}
+
 async function main(){
     if(live)require('dotenv').config({quiet:true});
     await mkdir(output,{recursive:true});
     const browser=await chromium.launch({channel:process.env.PAWPAL_BROWSER_CHANNEL||'chrome',headless:true});
     try{
-        for(const check of live?[adminCase,staffCase,matrixCase]:[adminCase,staffCase,matrixCase,staffTranscriptCase]){
+        for(const check of live?[adminCase,staffCase,matrixCase]:[adminCase,staffCase,matrixCase,staffTranscriptCase,staffTakeCase]){
             const page=await browser.newPage({viewport:{width:1250,height:850}});
             await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body class="admin-body"><main class="admin-preview-content staff-workspace"></main></body>'}));
             await page.goto('http://localhost:4173/');
@@ -195,7 +257,7 @@ async function main(){
             await check(page);
             await page.close();
         }
-        console.log('PASS Admin facts and Staff draft in real renderers, desktop and mobile. Synthetic sources.');
+        console.log('PASS Admin and Staff browser regression in real renderers, desktop and mobile. Synthetic sources.');
     }finally{await browser.close();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

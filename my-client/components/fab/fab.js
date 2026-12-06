@@ -61,8 +61,7 @@ function initFab(){
   if(mediaReady)return mediaReady;
   mediaReady=import('/scripts/shared/chat-media.mjs').then(module=>{
    const root=document.createElement('div');root.id='fabChatMediaDraft';input.closest('.fab-chat-input-row').before(root);
-   root.style.padding='6px 14px';
-   mediaDraft=module.createChatMediaDraft({root,headers:mediaHeaders,getContext:async()=>({conversation:await ensure(),message:request.id})});
+   mediaDraft=module.createChatMediaDraft({root,headers:mediaHeaders,showPicker:false,getContext:async()=>({conversation:await ensure(),message:request.id})});
    mediaGallery=module.createChatMediaGallery({headers:mediaHeaders});
    if(recovery?.mediaAssetIds?.length)mediaDraft.restore(recovery.mediaAssetIds);
   }).catch(error=>{mediaReady=null;throw error;});return mediaReady;
@@ -370,7 +369,7 @@ function initFab(){
  send.addEventListener('click',submit);input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit();}});
  input.addEventListener('input',syncControls);
  document.querySelectorAll('.fab-chat-suggest').forEach(b=>b.addEventListener('click',()=>{input.value=b.dataset.prompt||b.textContent;input.focus({preventScroll:true});}));
- if($('fabChatAttachBtn')){$('fabChatAttachBtn').disabled=true;$('fabChatAttachBtn').hidden=true;$('fabChatAttachBtn').textContent='Ảnh';$('fabChatAttachBtn').onclick=()=>{if(identity!=='guest'&&!busy&&!input.disabled)initChatMedia().catch(showError);};}
+ if($('fabChatAttachBtn')){$('fabChatAttachBtn').disabled=true;$('fabChatAttachBtn').hidden=true;$('fabChatAttachBtn').textContent='Ảnh';$('fabChatAttachBtn').onclick=async()=>{if(identity==='guest'||busy||input.disabled)return;const stamp=epoch;try{await initChatMedia();current(stamp);if(!busy&&!input.disabled)mediaDraft.choose();}catch(error){showError(error);}};}
  window.addEventListener('scroll',()=>$('fabBookingBtn')?.classList.toggle('visible',scrollY>400),{passive:true});
  function adopt(next){if(next===identity)return;mediaDraft?.clear();mediaGallery?.clear();resetChatRequests();identity=next;active=sessionStorage.getItem('pawpal_chat_active_'+identity);rows=[];submission=null;version=null;more=false;newPage=null;request=null;historyPage=0;status='bot_handling';input.value='';send.disabled=false;$('fabHistoryList').replaceChildren();restoreRecovery();render();if(panel.classList.contains('open'))read(true).catch(showError);}
  client?.auth.onAuthStateChange((_event,session)=>{const next=session?.user?.id||'guest';if(identity!=='guest'&&next!==identity)sessionStorage.removeItem(handoffKey);adopt(next);setTimeout(()=>resumeHandoff(),0);});

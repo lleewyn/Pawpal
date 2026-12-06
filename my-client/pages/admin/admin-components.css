@@ -324,6 +324,8 @@ body.admin-body .admin-ui-standard.admin-ui-customer-reference :is(.admin-btn,.a
 .staff-workspace .admin-table tr[data-alert="note"] td:first-child { border-left-color: #D97706; }
 .staff-workspace .admin-table tr[data-alert="urgent"] td:first-child { border-left-color: #DC2626; }
 .staff-workspace .admin-table td { white-space: normal; overflow-wrap: anywhere; }
+.staff-workspace .workspace-chat-queue-table { width: 100%; }
+.staff-workspace .workspace-chat-queue-table :is(th, td) { padding: 8px 12px; text-align: left; }
 .staff-workspace .workspace-text-button { color: #236B48; background: transparent; border: none; border-radius: 9px; padding: 6px 0; cursor: pointer; font: inherit; }
 :is(.staff-workspace, .staff-workspace-modal) .workspace-pager { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 2px 0; margin-top: -6px; border: none; background: transparent; }
 :is(.staff-workspace, .staff-workspace-modal) .workspace-pager button { border: none; background: transparent; border-radius: 9px; width: 32px; height: 32px; color: #236B48; cursor: pointer; }

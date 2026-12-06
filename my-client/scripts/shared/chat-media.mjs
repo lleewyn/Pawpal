@@ -7,14 +7,14 @@ async function call(headers,action,body,query='',fetchImpl=fetch){
  if(!response.ok||!data.ok)throw Object.assign(Error(response.status===503?'Chức năng tải ảnh chưa sẵn sàng. Vui lòng thử lại sau.':'Không thể tải ảnh. Kiểm tra phiên chat, định dạng và dung lượng rồi thử lại.'),{status:response.status});
  return data;
 }
-export function createChatMediaDraft({root,headers,getContext,fetchImpl=fetch}){
+export function createChatMediaDraft({root,headers,getContext,fetchImpl=fetch,showPicker=true}){
  let items=[],busy=false,frozen=false,generation=0;
  root.style.cssText='display:flex;flex-direction:column;gap:6px;min-width:0';
  const pick=document.createElement('button');pick.type='button';pick.textContent='Chọn ảnh';
  pick.style.cssText='align-self:flex-start;border:1px solid #ECF2EE;background:#fff;color:#236B48;border-radius:9px;padding:6px 10px;cursor:pointer;font:inherit;font-size:13px';
  const files=document.createElement('input');files.type='file';files.accept='image/jpeg,image/png,image/webp';files.multiple=true;files.hidden=true;
  const gallery=document.createElement('div');gallery.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
- const status=document.createElement('span');status.style.cssText='font-size:12px;color:#4F7A65';status.setAttribute('role','status');root.append(pick,files,gallery,status);
+ const status=document.createElement('span');status.style.cssText='font-size:12px;color:#4F7A65';status.setAttribute('role','status');if(showPicker)root.append(pick);root.append(files,gallery,status);
  const release=item=>{if(item.url)URL.revokeObjectURL(item.url);};
  const cancel=item=>item.session&&!item.sent?call(headers,'cancel',{session_id:item.session},'',fetchImpl).catch(()=>{}):Promise.resolve();
  function render(){
@@ -34,6 +34,7 @@ export function createChatMediaDraft({root,headers,getContext,fetchImpl=fetch}){
  };
  render();
  return {
+  choose(){if(!busy&&!frozen)files.click();},
   count:()=>items.length,
   freeze(value){frozen=value;render();},
   restore(ids){if(items.length||busy)return;items=ids.filter(validId).slice(0,3).map(asset=>({asset,sent:true}));render();},

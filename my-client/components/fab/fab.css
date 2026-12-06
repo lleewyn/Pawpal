@@ -1242,6 +1242,8 @@ body:not(.admin-body) .fab-chat-safety-notice .fab-safety-label{display:block;co
 
 /* Account invitation is a compact chat state, with one clear primary action. */
 #fabChatAttachBtn[hidden]{display:none!important}
+#fabChatMediaDraft { padding: 6px 14px; }
+#fabChatMediaDraft:not(:has(button, [role="status"]:not(:empty))) { display: none !important; }
 .fab-member-prompt-open > .fab-chat-welcome{display:none}
 .fab-member-prompt{align-self:stretch;flex-shrink:0;padding:8px 0;color:#203a2c;text-align:left}
 .fab-member-prompt h3{margin:0 0 8px;font:600 17px/1.45 Inter,system-ui,sans-serif;color:#236b48}

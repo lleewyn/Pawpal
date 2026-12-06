@@ -54,7 +54,8 @@ async function capture(page,filename){
   await p.click('#fabChatClose');await p.click('#fabAiBtn');await p.waitForFunction(()=>!document.querySelector('.fab-send-state'));
   assert.equal(await p.locator('.fab-chat-bubble--user').count(),4);
   assert.equal(await p.evaluate(()=>calls.filter(x=>x.action==='public_send'&&x.question==='Đã lưu nhưng mất xác nhận').length),1);
-  await p.evaluate(()=>{mode='waiting_agent';failRead=true;});
+  await p.click('#fabChatNewBtn');
+  await p.evaluate(()=>{saved=[];mode='waiting_agent';failRead=true;});
   await p.fill('#fabChatInput','Tin đến nhân viên');await p.click('#fabChatSend');
   await p.waitForFunction(()=>!document.querySelector('#fabChatSend').disabled);
   assert.match(await p.locator('.fab-send-state').innerText(),/Đã gửi tin nhắn.*chờ nhân viên.*chưa tải lại được lịch sử/i);
@@ -70,7 +71,7 @@ async function capture(page,filename){
   await p.waitForFunction(()=>!document.querySelector('[data-acknowledged-request]'));
   assert.equal(await p.locator('.fab-chat-bubble--user').filter({hasText:'Tin đến nhân viên'}).count(),2);
   await p.evaluate(()=>{mode='agent_handling';});
-  await p.fill('#fabChatInput','Nhân viên đã tiếp nhận');await p.click('#fabChatSend');
+  await p.fill('#fabChatInput','Mình bổ sung mã lịch hẹn PP123.');await p.click('#fabChatSend');
   await p.waitForFunction(()=>!document.querySelector('#fabChatSend').disabled);
   assert.match(await p.locator('.fab-send-state').innerText(),/Tin nhắn đã được gửi.*Nhân viên đang hỗ trợ bạn/);
   assert.equal(await p.locator('#fabHandoverBtn').isVisible(),false);

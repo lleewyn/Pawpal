@@ -7,6 +7,7 @@ on:
       - 'api/**'
       - 'my-server/**'
       - 'my-client/components/fab/**'
+      - 'my-client/scripts/shared/chat-media.mjs'
       - 'my-client/pages/admin/modules/chatbot/**'
       - 'my-client/pages/admin/admin.js'
       - 'my-client/pages/admin/admin-components.css'
@@ -20,6 +21,7 @@ on:
       - 'api/**'
       - 'my-server/**'
       - 'my-client/components/fab/**'
+      - 'my-client/scripts/shared/chat-media.mjs'
       - 'my-client/pages/admin/modules/chatbot/**'
       - 'my-client/pages/admin/admin.js'
       - 'my-client/pages/admin/admin-components.css'
@@ -62,6 +64,7 @@ jobs:
       - run: node scripts/test/chat_staff_handoff_signal_sql.cjs
       - run: npm install --prefix "$RUNNER_TEMP/pawpal-chat-db" --no-audit --no-fund embedded-postgres@17.12.0-beta.19
       - run: PAWPAL_PG_MODULE_ROOT="$RUNNER_TEMP/pawpal-chat-db" npm run test:chat:concurrent
+      - run: PAWPAL_PG_MODULE_ROOT="$RUNNER_TEMP/pawpal-chat-db" node scripts/test/chat_staff_take_concurrent.cjs
   admin-staff:
     runs-on: ubuntu-latest
     timeout-minutes: 8

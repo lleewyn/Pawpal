@@ -67,11 +67,21 @@
   thay đổi trạng thái khi đang gửi. Đã kiểm thử trên Chrome với dữ liệu
   thử và chạy migration 308 cùng rollback trên PostgreSQL nhúng.
   [Ảnh khách đang chờ](artifacts/chatbot-staff-handoff/03-xac-nhan-gui-trong-hang-cho.png) ·
+  [Ảnh lịch sử sau khi tải lại](artifacts/chatbot-staff-handoff/03-lich-su-sau-tai-lai.png) ·
   [Ảnh nhân viên đang soạn](artifacts/chatbot-staff-handoff/05-staff-tin-moi-khi-dang-soan.png) ·
   [Ảnh khách đang được hỗ trợ](artifacts/chatbot-staff-handoff/07-nhan-vien-dang-ho-tro.png).
+- **Tiếp nhận hàng chờ của Staff (PAW-STAFF-01).** Migration 309 chỉ cho
+  Staff đủ quyền nhận phiên `waiting_agent` chưa có người phụ trách.
+  Yêu cầu đã hoàn tất có thể lấy lại xác nhận theo cùng mã và cùng người
+  gửi. PostgreSQL đã kiểm tra tranh chấp hai kết nối, thu hồi quyền khi
+  đang chờ khóa, nhật ký, và rollback. Chrome kiểm tra thông báo khi
+  một phiên đã được tiếp nhận và việc mở phiên được giao thành công.
+  [Migration 309](my-server/scripts/database/v1/309_chat_staff_take_waiting_only.sql) ·
+  [Ca tiếp nhận trùng](artifacts/chatbot-staff-take/08-staff-tiep-nhan-trung.png) ·
+  [Ca tiếp nhận thành công](artifacts/chatbot-staff-take/09-staff-da-tiep-nhan.png).
 - **Còn chờ nghiệm thu.** Chưa có dữ liệu gán nhãn độc lập từ người
   đánh giá, kiểm chứng Supabase staging và pilot production. Cần áp dụng
-  migration 303–308 theo thứ tự trên staging, gồm các migration chưa
+  migration 303–309 theo thứ tự trên staging, gồm các migration chưa
   áp dụng ở môi trường đó, rồi soát CI, quyền tài khoản thử, Realtime
   và flags. Rollback SQL đi cùng từng migration và thực hiện theo thứ
   tự ngược khi cần. Giao diện benchmark chỉnh hai kỳ vọng là cấp cảm

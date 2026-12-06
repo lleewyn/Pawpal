@@ -271,8 +271,9 @@ async function main() {
                 if(args.get('id')===imageAsset)return route.fulfill({contentType:'image/png',body:imageBytes});
                 return route.abort();
             });
+            const imagePicker=member.waitForEvent('filechooser');
             await member.locator('#fabChatAttachBtn').click();
-            await member.locator('#fabChatMediaDraft input[type=file]').setInputFiles({name:'anh-thu.png',mimeType:'image/png',buffer:imageBytes});
+            await (await imagePicker).setFiles({name:'anh-thu.png',mimeType:'image/png',buffer:imageBytes});
             await member.locator('#fabChatSend').click();
             await member.locator('#fabChatMessages img[alt="Ảnh trong cuộc trò chuyện"]').waitFor();
             assert.match(await member.locator('.fab-send-state').innerText(),/Đã gửi tin nhắn.*chờ nhân viên/);
@@ -282,7 +283,7 @@ async function main() {
             await member.locator('#fabAiBtn').click();
             await queuedText.last().waitFor();
             assert.equal(await queuedText.count(),2);
-            await member.locator('#fabChatPanel').screenshot({path:path.join(output,'03-tra-loi-trong-hang-cho.png'),animations:'disabled'});
+            await member.locator('#fabChatPanel').screenshot({path:path.join(output,'03-lich-su-sau-tai-lai.png'),animations:'disabled'});
 
             const activeKey='pawpal_chat_active_browser-member';
             const queuedId=await member.evaluate(key=>sessionStorage.getItem(key),activeKey);
