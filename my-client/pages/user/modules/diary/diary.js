@@ -6,6 +6,7 @@ import { getPets } from '/scripts/api/petService.js?v=20261001-dedup';
 import { createCareMediaReader } from '/scripts/shared/care-media-reader.mjs';
 import { watchCustomerTables } from '/scripts/shared/customer-realtime.mjs';
 let diaryMediaReader;
+let diaryMediaVersion = 0;
 
 let liveDiaryState = {};
 let currentPetId = null;
@@ -18,6 +19,7 @@ let diaryLoadVersion = 0;
 // user.js nạp lại module mỗi lần vào trang; gỡ listener cũ để không vẽ đè nhật ký của lần trước
 export function dispose() {
     ++diaryLoadVersion;
+    ++diaryMediaVersion;
     diaryMediaReader?.clear();
     if (diaryHashHandler) window.removeEventListener('hashchange', diaryHashHandler);
     diaryHashHandler = null;
@@ -553,10 +555,6 @@ async function syncPetDiaryFromSupabase(pet, valid = () => true) {
         if (!entries.length) return {currentSession:null,history:[]};
         if (!valid()) return;
 
-        diaryMediaReader ||= createCareMediaReader(db);
-        const media = await diaryMediaReader.read(entries.flatMap(log => log.care_log_media || []));
-        const mediaById = new Map(media.map(row => [row.id, row.resolved_url]));
-
         const sessionsMap = {};
 
         for (const log of entries) {
@@ -588,7 +586,7 @@ async function syncPetDiaryFromSupabase(pet, valid = () => true) {
                 recordType: log.record_type,
                 confirmationStatus: log.customer_confirmation_status,
                 hasAttachments: attachments.length > 0,
-                imageUrls: attachments.map(row => mediaById.get(row.id)).filter(Boolean),
+                attachments,
                 urgent: log.observed_condition && !['Tốt', 'Bình thường', 'Ổn định'].includes(log.observed_condition)
             });
         }
@@ -877,6 +875,8 @@ function renderTimeline(timeline, activeSession = null) {
     const wrapper = document.getElementById('timelineWrapper');
     const emptyTimeline = document.getElementById('emptyTimeline');
     if (!wrapper) return;
+    const mediaVersion = ++diaryMediaVersion;
+    diaryMediaReader?.clear();
 
     let showcaseHtml = '';
     if (activeSession) {
@@ -895,36 +895,47 @@ function renderTimeline(timeline, activeSession = null) {
 
     const timelineItemsHtml = sorted.map((item, idx) => buildTimelineItemHtml(item, idx + 1)).join('');
     wrapper.innerHTML = showcaseHtml + timelineItemsHtml;
-    wrapper.querySelectorAll('.timeline-story-card').forEach((card, index) => {
-        const item = sorted[index];
-        const photos = [...card.querySelectorAll('.story-photo-wrap')];
-        if (!photos.length) return;
-        const unavailable = card.querySelector('.story-photo-unavailable');
-        let failed = 0;
-        const handover = item.recordType === 'handover';
-        photos.forEach((photo, index) => {
-            const img = photo.querySelector('img');
-            const label = handover ? `Ảnh bàn giao ${index + 1}` : item.status;
-            const sources = (handover ? item.imageUrls.slice(index, index + 1) : item.imageUrls).values();
-            const loadNext = () => {
-                photo.classList.add('d-none');
-                const { value, done } = sources.next();
-                if (done) {
-                    if (++failed === photos.length) unavailable.classList.remove('d-none');
-                    return;
-                }
-                img.src = value;
-            };
-            img.alt = label;
-            photo.setAttribute('aria-label', `Phóng to ${label.toLocaleLowerCase('vi')}`);
-            img.addEventListener('error', loadNext);
-            img.addEventListener('load', () => photo.classList.remove('d-none'));
-            photo.addEventListener('click', () => {
-                window.openDiaryImageModal(img.currentSrc, `${label} — ${formatTimestamp(item.timestamp)}`);
+    const cards = [...wrapper.querySelectorAll('.timeline-story-card')];
+    const attachments = sorted.flatMap(item => item.attachments || []);
+    const bindPhotos = (media = []) => {
+        if (mediaVersion !== diaryMediaVersion || !wrapper.isConnected) return;
+        const urls = new Map(media.map(row => [row.id, row.resolved_url]));
+        cards.forEach((card, index) => {
+            const item = sorted[index];
+            const photos = [...card.querySelectorAll('.story-photo-wrap')];
+            if (!photos.length) return;
+            const imageUrls = item.attachments ? item.attachments.map(row => urls.get(row.id)) : item.imageUrls || [];
+            const unavailable = card.querySelector('.story-photo-unavailable');
+            let failed = 0;
+            const handover = item.recordType === 'handover';
+            photos.forEach((photo, index) => {
+                const img = photo.querySelector('img');
+                const label = handover ? `Ảnh bàn giao ${index + 1}` : item.status;
+                const sources = (handover ? imageUrls.slice(index, index + 1) : imageUrls).filter(Boolean).values();
+                const loadNext = () => {
+                    photo.classList.add('d-none');
+                    const { value, done } = sources.next();
+                    if (done) {
+                        if (++failed === photos.length) unavailable.classList.remove('d-none');
+                        return;
+                    }
+                    img.src = value;
+                };
+                img.alt = label;
+                photo.setAttribute('aria-label', `Phóng to ${label.toLocaleLowerCase('vi')}`);
+                img.addEventListener('error', loadNext);
+                img.addEventListener('load', () => photo.classList.remove('d-none'));
+                photo.addEventListener('click', () => {
+                    window.openDiaryImageModal(img.currentSrc, `${label} — ${formatTimestamp(item.timestamp)}`);
+                });
+                loadNext();
             });
-            loadNext();
         });
-    });
+    };
+    if (attachments.length) {
+        diaryMediaReader ||= createCareMediaReader(window.getSupabaseClient?.() || window.SupabaseClient);
+        void diaryMediaReader.read(attachments).then(bindPhotos, () => bindPhotos());
+    } else bindPhotos();
 
     // Gắn sự kiện đánh giá sao
     const ratingWidget = document.getElementById('starRatingWidget');
@@ -1043,7 +1054,7 @@ function buildTimelineItemHtml(item, itemIndex) {
                 <p class="story-card-desc">${escapeHtml(item.description)}</p>
 
                 <!-- Ảnh chụp hoạt động thực tế (Story Photo) -->
-                ${item.hasAttachments ? `${Array.from({ length: item.recordType === 'handover' ? Math.max(1, item.imageUrls.length) : 1 }, () => `
+                ${item.hasAttachments ? `${Array.from({ length: item.recordType === 'handover' ? Math.max(1, (item.attachments || item.imageUrls || []).length) : 1 }, () => `
                 <button type="button" class="story-photo-wrap d-none" aria-label="Phóng to ảnh nhật ký">
                     <img class="story-photo-img" alt="" />
                     <span class="story-photo-overlay">Phóng to</span>

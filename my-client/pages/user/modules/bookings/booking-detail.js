@@ -5,6 +5,7 @@ import { watchCustomerTables } from '/scripts/shared/customer-realtime.mjs';
 import { parseVietnamDateTimeInput } from '/scripts/shared/booking-time.mjs';
 import {createReviewMediaEditor} from '/scripts/shared/review-media.mjs';
 import {createEvidenceGallery} from '/scripts/shared/evidence-gallery.mjs';
+import {createCareMediaReader} from '/scripts/shared/care-media-reader.mjs';
 import {staffRequestLabel,renderBookingStaffRequest} from '/scripts/shared/booking-staff-request.mjs';
 import { statusLabels, formatDate, formatPrice, openBookingCancelModal, openBookingMoveModal } from './bookings.js';
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -45,7 +46,6 @@ function getBookingPrice(priceMatrix, petSpecies) {
 
 let currentBooking = null;
 let currentPet = null;
-let currentCareLog = null;
 let bannerTimeout = null;
 let currentServiceReviewRating = 0;
 let detailVersion=0,detailReadVersion=0,stopDetailAuth;
@@ -75,28 +75,23 @@ function showBookingLoadError(message) {
     container.querySelector('p').textContent = message;
 }
 
-let isInitRunning = false;
 let stopDetailRealtime = null;
 let serviceReviewEditors=new Map(),serviceReviewGalleries=[],serviceReviewGeneration=0;
-let executionMediaUrls = [];
+let executionMediaReader;
 function clearExecutionMedia() {
-    for (const url of executionMediaUrls) {
-        try { URL.revokeObjectURL(url); } catch (_) {}
-    }
-    executionMediaUrls = [];
+    executionMediaReader?.clear();
+    executionMediaReader = null;
 }
 function clearServiceReviewMedia(){serviceReviewGeneration++;serviceReviewEditors.forEach(e=>e.close());serviceReviewEditors.clear();serviceReviewGalleries.forEach(g=>g.clear());serviceReviewGalleries=[];}
-export function dispose(){++detailVersion;++detailReadVersion;clearServiceReviewMedia();clearExecutionMedia();stopDetailRealtime?.();stopDetailRealtime=null;stopDetailAuth?.();stopDetailAuth=null;clearTimeout(bannerTimeout);currentBooking=null;currentPet=null;currentCareLog=null;}
-window.addEventListener('hashchange',dispose);
+export function dispose(){++detailVersion;++detailReadVersion;clearServiceReviewMedia();clearExecutionMedia();stopDetailRealtime?.();stopDetailRealtime=null;stopDetailAuth?.();stopDetailAuth=null;clearTimeout(bannerTimeout);currentBooking=null;currentPet=null;}
+export const initInBackground = true;
 
 export async function init() {
-    if (isInitRunning) return;
     dispose();const version=detailVersion,owner=detailOwner();
     const changed=()=>{dispose();showBookingLoadError('Phiên tài khoản đã thay đổi. Vui lòng mở lại lịch hẹn.');};
     const storage=event=>{if(event.key==='pawpal_current_user')changed();};
     document.addEventListener('auth_state_changed',changed);window.addEventListener('storage',storage);
     stopDetailAuth=()=>{document.removeEventListener('auth_state_changed',changed);window.removeEventListener('storage',storage);};
-    isInitRunning = true;
     const loadingContainer = document.querySelector('.booking-detail-module-container');
     try {
         const bookingId = getBookingIdFromUrl();
@@ -121,23 +116,22 @@ export async function init() {
         console.error('[BookingDetail] Không thể tải lịch hẹn:', error);
         if(version===detailVersion && owner===detailOwner())showBookingLoadError('Không thể tải chi tiết lịch hẹn. Vui lòng tải lại trang.');
     } finally {
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-            if(version!==detailVersion || owner!==detailOwner())return;
-            loadingContainer?.classList.remove('booking-detail-loading');
-            loadingContainer?.setAttribute('aria-busy', 'false');
-            setTimeout(() => loadingContainer?.querySelector('.booking-detail-skeleton')?.remove(), 260);
-        }));
-        isInitRunning = false;
+        if(version===detailVersion && owner===detailOwner()) finishBookingLoading(loadingContainer);
     }
 }
 
 export const initBookingDetail = init;
 window.initBookingDetail = init;
 
+function finishBookingLoading(container) {
+    container?.classList.remove('booking-detail-loading');
+    container?.setAttribute('aria-busy', 'false');
+    container?.querySelector('.booking-detail-skeleton')?.remove();
+}
+
 async function loadBookingDetail(bookingId, preserveReview = false) {
     const version=detailVersion,read=++detailReadVersion,owner=detailOwner();
     const valid=()=>version===detailVersion && read===detailReadVersion && owner===detailOwner() && document.querySelector('.booking-detail-module-container')?.isConnected;
-    await API.initData();
     if(!valid())return;
 
     const currentUser = (window.getCurrentUser && window.getCurrentUser()) || JSON.parse(localStorage.getItem('pawpal_current_user') || 'null');
@@ -152,10 +146,9 @@ async function loadBookingDetail(bookingId, preserveReview = false) {
         return;
     }
     const db = window.getSupabaseClient ? window.getSupabaseClient() : window.SupabaseClient;
-    const [logistics, userPets, careLogs] = await Promise.all([
+    const [logistics, userPets] = await Promise.all([
         db.rpc('own_service_booking_logistics', {p_booking: currentBooking._supabaseId}),
-        currentUser && !currentBooking.petName ? API.getUserPets(currentUser.id) : [],
-        currentBooking.petId ? API.getCareLogs() : {}
+        currentUser && !currentBooking.petName ? API.getUserPets(currentUser.id) : []
     ]);
     if(!valid())return;
     if (logistics.error) throw logistics.error;
@@ -166,7 +159,6 @@ async function loadBookingDetail(bookingId, preserveReview = false) {
     }
 
     currentPet = userPets.find((pet) => String(pet._id || pet.id) === String(currentBooking.petId)) || null;
-    currentCareLog = currentBooking.petId ? (careLogs[currentBooking.petId] || null) : null;
 
     const careLogButton = document.getElementById('btnViewCareLog');
     if (careLogButton) {
@@ -184,13 +176,9 @@ async function loadBookingDetail(bookingId, preserveReview = false) {
     }
 
     renderBookingDetail(currentBooking);
-    await loadBookingExecution(db, currentBooking,valid);
-    if(!valid())return;
     // A background refresh may preserve an edited form. Its submit guard must
     // follow the mounted actor/booking, not the superseded read sequence.
     const reviewValid=()=>version===detailVersion && owner===detailOwner() && document.querySelector('.booking-detail-module-container')?.isConnected && [currentBooking?.id,currentBooking?._supabaseId].some(id=>String(id)===String(bookingId));
-    if (!preserveReview) await renderServiceReviewSection(currentBooking,reviewValid);
-    if(!valid())return;
     checkBookingModifiability(currentBooking);
     const cancelButton=document.getElementById('btnCancelBooking');
     if(cancelButton)cancelButton.onclick=handleCancelBooking;
@@ -200,11 +188,22 @@ async function loadBookingDetail(bookingId, preserveReview = false) {
     if (window.setUserSubBreadcrumb && currentBooking) {
         window.setUserSubBreadcrumb('#' + (currentBooking.code || currentBooking.id), 'booking-detail');
     }
+    finishBookingLoading(document.querySelector('.booking-detail-module-container'));
+    await Promise.all([
+        loadBookingExecution(db, currentBooking,valid),
+        preserveReview ? null : renderServiceReviewSection(currentBooking,() => valid() && reviewValid(),reviewValid).catch(() => {
+            if (!valid()) return;
+            const body = document.querySelector('#serviceReviewSection .service-review-body');
+            if (body) body.textContent = 'Không thể tải đánh giá. Vui lòng thử lại.';
+        })
+    ]);
+    if(!valid())return;
 
 
 
     if (window.location.hash === '#service-review' || window.location.hash.includes('section=service-review')) {
         setTimeout(() => {
+            if (!valid()) return;
             const target = document.getElementById('serviceReviewSection')
                         || document.querySelector('.service-review-section');
             if (target) {
@@ -303,11 +302,7 @@ function renderBookingDetail(booking) {
 
     const careLogSection = document.getElementById('careLogActionSection');
     if (careLogSection) {
-        const hasCareLog = currentCareLog && (
-            currentCareLog.currentSession ||
-            (Array.isArray(currentCareLog.history) && currentCareLog.history.length > 0)
-        );
-        careLogSection.classList.toggle('d-none', !(['in-progress','accepted','completed'].includes(normalizedStatus) || hasCareLog));
+        careLogSection.classList.toggle('d-none', !['in-progress','accepted','completed'].includes(normalizedStatus));
     }
 
     const complaintSection = document.getElementById('serviceComplaintSection');
@@ -342,29 +337,17 @@ async function loadBookingExecution(db, booking,valid=()=>true) {
         if (result.error) throw result.error;
         const data = result.data || {};
 
-        // Nạp URL ảnh media cho biên bản tiếp nhận/bàn giao và nhật ký chăm sóc
-        const sessionRes = await db.auth.getSession();
-        const token = sessionRes?.data?.session?.access_token || null;
         const allMedia = [
             ...(data.records || []).flatMap(r => r.media || []),
             ...(data.updates || []).flatMap(u => u.media || [])
         ].filter(m => m.media_asset_id);
 
-        if (token && allMedia.length > 0) {
-            await Promise.all(allMedia.map(async m => {
-                try {
-                    const res = await fetch('/api/media?action=read&id=' + encodeURIComponent(m.media_asset_id), {
-                        headers: { Authorization: 'Bearer ' + token },
-                        cache: 'no-store'
-                    });
-                    if (res.ok) {
-                        const blob = await res.blob();
-                        const blobUrl = URL.createObjectURL(blob);
-                        executionMediaUrls.push(blobUrl);
-                        m.resolved_url = blobUrl;
-                    }
-                } catch (_) {}
-            }));
+        if (allMedia.length) {
+            executionMediaReader = createCareMediaReader(db);
+            const images = await executionMediaReader.read(allMedia).catch(() => []);
+            if(!valid() || !section.isConnected)return;
+            const urls = new Map(images.map(image => [image.id,image.resolved_url]));
+            allMedia.forEach(image => { image.resolved_url = urls.get(image.id); });
         }
 
         if(!data.check_in_at&&!data.check_out_at&&!(data.records||[]).length&&!(data.updates||[]).length){
@@ -425,7 +408,7 @@ function renderBookingLogistics(data) {
     }
 }
 
-async function renderServiceReviewSection(booking,valid=()=>true) {
+async function renderServiceReviewSection(booking,valid=()=>true,actionValid=valid) {
     clearServiceReviewMedia();const mediaVersion=serviceReviewGeneration;
     const section = document.getElementById('serviceReviewSection');
     if (!section) return;
@@ -502,7 +485,7 @@ async function renderServiceReviewSection(booking,valid=()=>true) {
         else await Promise.all([...section.querySelectorAll('[data-service-review-gallery]')].map(root=>{const gallery=createEvidenceGallery({root,db});serviceReviewGalleries.push(gallery);return gallery.render((media.data||[]).filter(r=>r.review_id===root.dataset.serviceReviewGallery).map(r=>({...r,media_url:r.image_url})));}));
     }
     if (button) button.onclick = async () => {
-        if(button.disabled || !valid() || !section.isConnected)return;
+        if(button.disabled || !actionValid() || !section.isConnected)return;
         const errorEl = section.querySelector('#serviceReviewError');
         errorEl.textContent = '';
         button.disabled = true;
@@ -517,14 +500,14 @@ async function renderServiceReviewSection(booking,valid=()=>true) {
             for(const line of pending){sessionStorage.setItem(reviewKey(line),ids.get(line.id));if(sessionStorage.getItem(reviewKey(line))!==ids.get(line.id))throw Error('Không thể giữ mã đánh giá để thử lại an toàn.');}
             locked=[...form.querySelectorAll('input,select,textarea')].map(el=>[el,el.disabled]);locked.forEach(([el])=>el.disabled=true);form.querySelectorAll('[data-service-review-media]').forEach(root=>root.inert=true);
             for(const review of payload)review.media_asset_ids=await serviceReviewEditors.get(review.line_id).prepare();
-            if(!valid()||mediaVersion!==serviceReviewGeneration)return;
+            if(!actionValid()||mediaVersion!==serviceReviewGeneration)return;
             const result = await db.rpc('submit_own_service_reviews', {p_booking: booking._supabaseId, p_reviews: payload});
-            if(!valid() || !section.isConnected)return;
+            if(!actionValid() || !section.isConnected)return;
             if (result.error) throw Error(result.error.code === 'PT409' ? 'Dịch vụ đã được đánh giá. Vui lòng tải lại để xem kết quả.' : 'Không thể gửi đánh giá. Nội dung đã nhập được giữ lại để bạn thử lại.');
             if (!Array.isArray(result.data) || result.data.length !== payload.length || payload.some(item => !result.data.includes(item.id))) throw Error('Chưa xác nhận được kết quả lưu. Vui lòng thử lại với nội dung hiện tại.');
             serviceReviewEditors.forEach(editor=>editor.saved());
             for(const line of pending)if(sessionStorage.getItem(reviewKey(line))===ids.get(line.id))sessionStorage.removeItem(reviewKey(line));
-            await renderServiceReviewSection(booking,valid);
+            await renderServiceReviewSection(booking,actionValid);
             if (booking.userId) invalidateCustomerCache('bookings',booking.userId);
             window.dispatchEvent(new CustomEvent('pawpal:reviewSubmitted', {detail:{bookingId: booking._supabaseId}}));
         } catch (error) {

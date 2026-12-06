@@ -142,6 +142,7 @@ export async function initOrderDetail(){
     stopRealtime=watchCustomerTables(client(),user?.id,['sales_order','sales_order_detail','payment','review','review_media'],loadOrderDetail);
 }
 export const init=initOrderDetail;
+export const initInBackground = true;
 window.initOrderDetail=initOrderDetail;
 window.cancelOrder=()=>openOrderAction('cancel');window.confirmReceived=()=>openOrderAction('receive');window.reorder=reorder;
 window.payNow=window.confirmOrderPayment=window.openChangePaymentMethodModal=()=>notify('Vui lòng liên hệ cửa hàng. Thanh toán cần nhân viên xác nhận thực nhận.');

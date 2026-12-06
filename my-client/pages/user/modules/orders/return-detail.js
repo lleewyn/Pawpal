@@ -1,4 +1,3 @@
-import { API } from '/scripts/api/api.js';
 import {watchCustomerTables} from '/scripts/shared/customer-realtime.mjs';
 import {createEvidenceGallery} from '/scripts/shared/evidence-gallery.mjs';
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -82,12 +81,10 @@ function normalizeReturnRequestRow(row) {
 }
 
 async function initReturnDetail() {
-    returnEvidenceGallery?.clear();
     const version=++returnLoadVersion;
     const owner=returnOwner();
     const root=document.querySelector('.return-detail-module-container');
     if(!root)return;
-    await API.initData();
     if(version!==returnLoadVersion||!root.isConnected||owner!==returnOwner())return;
 
     const urlParams = new URLSearchParams(window.location.search);
@@ -162,8 +159,9 @@ async function initReturnDetail() {
         try{
             const result=await db.rpc('list_return_media',{p_return:rmaData.rmaId});if(result.error)throw result.error;
             if(version!==returnLoadVersion||!mediaRoot?.isConnected||owner!==returnOwner())return;
+            returnEvidenceGallery?.clear();
             returnEvidenceGallery=createEvidenceGallery({root:mediaRoot,db});await returnEvidenceGallery.render(result.data||[]);
-        }catch{if(version===returnLoadVersion&&mediaRoot?.isConnected)mediaRoot.textContent='Chưa tải được ảnh bằng chứng. Vui lòng tải lại trang.';}
+        }catch{if(version===returnLoadVersion&&mediaRoot?.isConnected&&!mediaRoot.childElementCount)mediaRoot.textContent='Chưa tải được ảnh bằng chứng. Vui lòng tải lại trang.';}
     })();
 
     const refundWrapper = document.getElementById('rma-refund-wrapper');
@@ -265,7 +263,7 @@ export async function init() {
         stopRealtime?.();
         const user=JSON.parse(localStorage.getItem('pawpal_current_user')||'null');
         const client=window.getSupabaseClient?.()||window.SupabaseClient;
-        stopRealtime=watchCustomerTables(client,user?.id,['return_request','return_request_detail'],()=>initReturnDetail().catch(()=>{if(loadingContainer.isConnected)showReturnLoadError('Không thể cập nhật yêu cầu đổi trả. Vui lòng tải lại trang.');}));
+        stopRealtime=watchCustomerTables(client,user?.id,['return_request','return_request_detail'],initReturnDetail);
     } catch (error) {
         console.error('[ReturnDetail] Không thể tải yêu cầu:', error);
         if(loadingContainer?.isConnected && mountVersion===returnLoadVersion && owner===returnOwner())showReturnLoadError('Không thể tải yêu cầu đổi trả. Vui lòng tải lại trang.');
@@ -276,11 +274,12 @@ export async function init() {
             loadingContainer?.setAttribute('aria-busy', 'false');
             setTimeout(() => loadingContainer?.querySelector('.return-detail-skeleton')?.remove(), 260);
         }));
-        isInitRunning = false;
+        if (mountVersion===returnLoadVersion) isInitRunning = false;
     }
 }
 
 export const initReturnDetailExport = init;
+export const initInBackground = true;
 window.initReturnDetail = init;
 
 function getStatusLabel(status) {

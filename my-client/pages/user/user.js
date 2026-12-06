@@ -130,7 +130,7 @@
     const moduleHtmlCache = new Map();
     const routePreviewCache = new Map();
     let displayedRouteKey = null;
-    const assetVersion = 'account-20261206-loading';
+    const assetVersion = 'account-20261206-progressive';
     function routeCacheKey(routeKey) {
         return `${portalOwner}:${routeKey}:${window.location.hash || window.location.search}`;
     }
@@ -349,7 +349,7 @@
 
     // 4. Trình nạp Script động
     let activeModuleDispose;
-    async function loadModuleScript(scriptSrc, ticket) {
+    async function loadModuleScript(scriptSrc, ticket, onError) {
         const existingScript = document.getElementById('dynamic-user-module-script');
         if (existingScript) existingScript.remove();
 
@@ -358,7 +358,11 @@
         const mod = await import(fullSrc);
         if (!moduleRenderer.isCurrent(ticket) || currentOwner() !== portalOwner) return;
         activeModuleDispose = typeof mod.dispose === 'function' ? mod.dispose : null;
-        if (typeof mod.init === 'function') await mod.init();
+        if (typeof mod.init === 'function') {
+            const mounted = mod.init();
+            if (mod.initInBackground) void Promise.resolve(mounted).catch(onError);
+            else await mounted;
+        }
     }
 
     // 5. Cập nhật Breadcrumb & Title
@@ -508,6 +512,19 @@
         }
 
         const config = ROUTE_CONFIG[routeKey] || ROUTE_CONFIG['profile'];
+        const showModuleError = error => {
+            if (!moduleRenderer.isCurrent(ticket) || currentOwner() !== portalOwner) return;
+            if (error) console.error(`[user.js] Lỗi tải ${config.modulePath}:`, error);
+            activeModuleDispose?.();
+            activeModuleDispose = null;
+            displayedRouteKey = null;
+            contentContainer.setAttribute('aria-busy', 'false');
+            contentContainer.innerHTML = `<div class="card p-5 text-center border-0 shadow-sm rounded-4" role="alert">
+                <h4 class="text-danger mb-2">Không thể tải nội dung</h4>
+                <div><button type="button" class="btn btn-outline-success btn-sm px-3">Thử lại</button></div>
+            </div>`;
+            contentContainer.querySelector('button').onclick = () => loadModule(routeKey);
+        };
         updateBreadcrumb(routeKey);
         highlightActiveSidebar(routeKey);
         contentContainer.setAttribute('aria-busy', 'true');
@@ -539,7 +556,7 @@
                                 contentContainer.querySelector('#petDetailView')?.classList.remove('d-none');
                             }
                         }
-                        if (config.moduleScript) await loadModuleScript(config.moduleScript, ticket);
+                        if (config.moduleScript) await loadModuleScript(config.moduleScript, ticket, showModuleError);
                         if (moduleRenderer.isCurrent(ticket)) {
                             contentContainer.setAttribute('aria-busy', 'false');
                             preview?.remove();
@@ -550,21 +567,12 @@
                     return;
                 }
             } catch (e) {
-                console.error(`[user.js] Lỗi nạp module ${config.modulePath}:`, e);
+                showModuleError(e);
+                return;
             }
         }
 
-        // Trường hợp không tìm thấy
-        await moduleRenderer.commit(ticket, () => {
-            displayedRouteKey = null;
-            contentContainer.setAttribute('aria-busy', 'false');
-            contentContainer.innerHTML = `
-            <div class="card p-5 text-center border-0 shadow-sm rounded-4" role="status">
-                <h4 class="text-danger mb-2">Không thể tải nội dung</h4>
-                <p class="text-muted">Vui lòng tải lại trang hoặc chọn phân hệ khác.</p>
-                <div><a href="#profile" class="btn btn-outline-success btn-sm px-3">Quay lại tổng quan</a></div>
-            </div>
-        `; });
+        showModuleError();
     }
 
     // 8. Quản lý Slide-In Detail Drawer (Xem chi tiết tại chỗ)

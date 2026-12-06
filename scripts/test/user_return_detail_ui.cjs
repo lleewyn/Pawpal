@@ -8,7 +8,7 @@ const {chromium}=require('D:/Aboutme/Pawpal-infra/browser-check/node_modules/pla
    const url=new URL(route.request().url());if(url.origin!=='http://pawpal.test')return route.abort();
    if(url.pathname==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('my-client/pages/user/modules/orders/return-detail.html','utf8')});
    if(url.pathname==='/scripts/api/api.js')return route.fulfill({contentType:'text/javascript',body:'export const API={initData:async()=>{}};'});
-   const file=path.join(process.cwd(),url.pathname);if(!fs.existsSync(file))return route.abort();
+   const file=path.join(process.cwd(),'my-client',url.pathname);if(!fs.existsSync(file))return route.abort();
    return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(file,'utf8')});
   });
   async function setup(){

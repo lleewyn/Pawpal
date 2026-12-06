@@ -127,7 +127,6 @@ export async function initPetProfilePage() {
             window.setUserSubBreadcrumb('', 'pets');
         }
 
-        await API.initData();
         await renderPetGrids();
         
         setupTabs();
@@ -957,8 +956,10 @@ async function loadPetBottomInsights() {
 
     try {
         const currentUser = JSON.parse(localStorage.getItem('pawpal_current_user') || '{}');
-        const bookings = currentUser?.id ? await API.getContextChoices(currentUser.id,'care') : [];
-        const pets = await getPets();
+        const [bookings,pets] = await Promise.all([
+            currentUser?.id ? API.getContextChoices(currentUser.id,'care') : [],
+            getPets()
+        ]);
         const activePets = pets.filter(p => !p.isArchived);
         const primaryPet = activePets[0] || null;
 

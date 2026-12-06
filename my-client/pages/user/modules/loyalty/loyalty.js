@@ -122,3 +122,4 @@ export async function initLoyalty(){
  channel=db().channel('loyalty-'+crypto.randomUUID());for(const table of ['paw_point_transaction','customer_voucher','customer_membership'])channel.on('postgres_changes',{event:'*',schema:'public',table,filter:'customer_id=eq.'+sync.owner},sync.schedule);let subscribed=false;channel.subscribe(status=>{if(status==='SUBSCRIBED'){if(subscribed)sync.schedule();subscribed=true;}});
 }
 export const init=initLoyalty;window.initLoyalty=initLoyalty;
+export const initInBackground = true;

@@ -7,7 +7,7 @@ function fixture({error=null,appointments=[],logs=[],execution={}}={}){
  const stepper={innerHTML:'',classList:{add(){},remove(){}}};
  const document={getElementById:()=>stepper,createElement:()=>({get innerHTML(){return String(this.textContent).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}})};
  const context={console,window:{SupabaseClient:db},document,
-  createCareMediaReader:()=>({read:async rows=>rows.map(row=>({...row,resolved_url:'blob:'+row.id}))}),
+  createCareMediaReader:()=>{throw Error('Only the selected timeline should fetch images');},
   localStorage:{getItem(){throw Error('Business cache must not be read');}}};
  vm.createContext(context);vm.runInContext(source.replace(/^import .*$/gm,'').replace(/^export /gm,''),context);return {context,calls,stepper};
 }
@@ -36,7 +36,7 @@ test('completed legacy appointment loads confirmed handover evidence and complet
  assert.ok(f.calls.some(([name,id])=>name==='own_service_booking_execution'&&id==='appointment'));
  const [session]=result.history;
  const [handover]=session.timeline;
- assert.deepEqual(Array.from(handover.imageUrls),['blob:photo1','blob:photo2']);
+ assert.deepEqual(Array.from(handover.attachments, row=>row.id),['photo1','photo2']);
  assert.equal((f.context.buildTimelineItemHtml(handover,1).match(/class="story-photo-wrap/g)||[]).length,2);
  f.context.renderServiceStepper(session);
  assert.match(f.stepper.innerHTML,/stepper-step done[^]*Bàn giao bé/);

@@ -8,9 +8,10 @@ import {invalidateCustomerCache} from '/scripts/shared/customer-cache.mjs';
 
 let currentFilter = 'all';
 let wishlistRenderVersion = 0;
+let visibleItems = null;
 let stopWishlistRealtime;
 let wishlistChannelKey='';
-export function dispose() { ++wishlistRenderVersion;stopWishlistRealtime?.();stopWishlistRealtime=null;wishlistChannelKey='';document.removeEventListener('wishlist_updated',renderWishlist);document.removeEventListener('auth_state_changed',renderWishlist); }
+export function dispose() { ++wishlistRenderVersion;visibleItems=null;stopWishlistRealtime?.();stopWishlistRealtime=null;wishlistChannelKey='';document.removeEventListener('wishlist_updated',renderWishlist);document.removeEventListener('auth_state_changed',renderWishlist); }
 function esc(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 function getCurrentUser() {
@@ -92,21 +93,26 @@ async function loadAllServicesSafely() {
     return [];
 }
 
-async function getWishlistItems() {
+async function getWishlistItems(valid, preview) {
     const currentUser = getCurrentUser();
 
     if(!currentUser?.id)throw Error('Vui lòng đăng nhập để tải yêu thích.');
     const serverWishlist=await API.getUserWishlist(currentUser.id);
+    if (!valid() || getCurrentUser()?.id !== currentUser.id) return [];
     syncWishlistChannel(currentUser.id,serverWishlist.id);
     const finalProductIds=serverWishlist.products || [];
     const finalServiceIds=serverWishlist.services || [];
-
-    // Empty groups need no catalogue read. Keep saved identities server-owned.
+    if (preview && [...finalProductIds, ...finalServiceIds].every(item => item?.name)) {
+        preview(mapWishlistItems(finalProductIds, finalServiceIds, [], []));
+    }
     const [allProducts, allServices] = await Promise.all([
-        finalProductIds.length ? loadAllProductsSafely() : [],
-        finalServiceIds.length ? loadAllServicesSafely() : []
+        finalProductIds.length ? loadAllProductsSafely().catch(() => []) : [],
+        finalServiceIds.length ? loadAllServicesSafely().catch(() => []) : []
     ]);
+    return mapWishlistItems(finalProductIds, finalServiceIds, allProducts, allServices);
+}
 
+function mapWishlistItems(finalProductIds, finalServiceIds, allProducts, allServices) {
     const seenProducts = new Set();
     const products = finalProductIds.map((item) => {
         const productId = typeof item === 'object' && item !== null ? String(item.id || item.productId) : String(item);
@@ -126,7 +132,7 @@ async function getWishlistItems() {
             subtitle: source.brand || '',
             price: product && Number.isFinite(Number(product.price)) ? Number(product.price) : null,
             originalPrice: Number(source.originalPrice || source.oldPrice || 0) || null,
-            inStock: item.status==='active' && Boolean(product) && product.inStock !== false,
+            inStock: item.status !== 'active' ? false : product ? product.inStock !== false : null,
             addedAt: typeof item === 'object' && item?.addedAt ? item.addedAt : new Date().toISOString(),
             detailUrl: `/pages/shop/product-detail/product-detail.html?id=${productId}`,
             actionLabel: 'Thêm giỏ',
@@ -195,17 +201,19 @@ function bindTabs() {
             document.querySelectorAll('.wishlist-tab').forEach((item) => item.classList.remove('active'));
             tab.classList.add('active');
             currentFilter = tab.dataset.type || 'all';
-            renderWishlist();
+            if (visibleItems) paintWishlist(visibleItems);
         });
     });
 }
 
 async function renderWishlist({ background = false } = {}) {
     const version = ++wishlistRenderVersion;
-    const filter = currentFilter;
     const skeletonEl = document.getElementById('wishlistSkeleton');
     const container = document.querySelector('.wishlist-module-container');
+    const owner = getCurrentUser()?.id;
+    const valid = () => version === wishlistRenderVersion && container?.isConnected && owner === getCurrentUser()?.id;
     if (!background) {
+        visibleItems = null;
         skeletonEl?.classList.remove('d-none');
         document.getElementById('wishlistGrid')?.classList.add('d-none');
         document.getElementById('emptyWishlist')?.classList.add('d-none');
@@ -213,27 +221,36 @@ async function renderWishlist({ background = false } = {}) {
     }
     let items;
     try {
-        items = await getWishlistItems();
+        items = await getWishlistItems(valid, background ? null : snapshot => {
+            if (!valid()) return;
+            skeletonEl?.classList.add('d-none');
+            container.setAttribute('aria-busy', 'false');
+            paintWishlist(snapshot);
+        });
     } catch (error) {
-        if (version !== wishlistRenderVersion || !container?.isConnected) return;
+        if (!valid()) return;
         if (background) return;
         const count=document.getElementById('wishlistCount');if(count)count.textContent='0';
         console.error('[Wishlist] Không thể tải danh sách:', error);
         const grid = document.getElementById('wishlistGrid');
         if (grid) {
-            grid.innerHTML = '<p class="text-muted py-4" role="status">Không thể tải danh sách yêu thích. Vui lòng thử lại hoặc tải lại trang.</p>';
+            grid.innerHTML = '<div class="py-4"><p class="text-muted" role="status">Không thể tải danh sách yêu thích.</p><button type="button" class="btn btn-outline-success btn-sm">Thử lại</button></div>';
+            grid.querySelector('button').onclick = () => renderWishlist();
             grid.classList.remove('d-none');
         }
         return;
     } finally {
-        if (version === wishlistRenderVersion) {
+        if (valid()) {
             skeletonEl?.classList.add('d-none');
             container?.setAttribute('aria-busy', 'false');
         }
     }
-    if (version !== wishlistRenderVersion || !container?.isConnected) return;
+    if (valid()) paintWishlist(items);
+}
 
-    const filteredItems = filter === 'all' ? items : items.filter((item) => item.type === filter);
+function paintWishlist(items) {
+    visibleItems = items;
+    const filteredItems = currentFilter === 'all' ? items : items.filter(item => item.type === currentFilter);
     const emptyState = document.getElementById('emptyWishlist');
     const grid = document.getElementById('wishlistGrid');
     const countSpan = document.getElementById('wishlistCount');
@@ -264,7 +281,7 @@ async function renderWishlist({ background = false } = {}) {
                             </svg>
                         </button>
                         ${hasDiscount ? `<span class="wishlist-card-sale-badge">-${discountPercent}%</span>` : ''}
-                        ${!item.inStock ? `<div class="wishlist-card-out-of-stock">${item.type === 'service' ? 'Tạm dừng' : 'Hết hàng'}</div>` : ''}
+                        ${item.inStock === false ? `<div class="wishlist-card-out-of-stock">${item.type === 'service' ? 'Tạm dừng' : 'Hết hàng'}</div>` : ''}
                     </div>
                     <div class="wishlist-card-info">
                         <span class="wishlist-card-type">${typeLabel}</span>

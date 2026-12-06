@@ -5,10 +5,10 @@ export function createEvidenceGallery({root,db,fetchImpl=fetch}){
  const clear=()=>{generation++;releases.forEach(fn=>fn());releases=[];root.replaceChildren();};
  return {clear,async render(rows){
   clear();const current=generation;
+  if(!rows.length){root.textContent='Chưa có ảnh bằng chứng.';return;}
   const {data,error}=await db.auth.getSession();
   if(current!==generation)return;
   if(error||!data.session){root.textContent='Vui lòng đăng nhập để xem ảnh.';return;}
-  if(!rows.length){root.textContent='Chưa có ảnh bằng chứng.';return;}
   root.style.cssText='display:flex;gap:12px;flex-wrap:wrap';
   let next=0;
   const slots=rows.map(row=>{
