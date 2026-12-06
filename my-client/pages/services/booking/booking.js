@@ -50,12 +50,30 @@ function loadServiceCardEstimates() {
     estimateRead ||= loadPriceEstimates(db).then(prices => state.priceEstimates = prices);
     return estimateRead;
 }
-function presetServiceFromUrl() {
+function bookingServiceParam() {
     const params = new URLSearchParams(location.search);
-    const preferred = params.get('service') || params.get('serviceId') || params.get('id');
-    if (!preferred || !state.catalog?.services?.length) return;
-    const preset = state.catalog.services.find(s => [s.id, s.code, s.code.replace(/^SVC-/, '').replaceAll('-', '').replace(/^TAX/, 'TXI')].includes(preferred));
-    if (preset) { state.service = preset; summary(); }
+    return (params.get('service') || params.get('serviceId') || params.get('id') || '').trim();
+}
+function findBookingService(value) {
+    const key = value.toLowerCase();
+    const legacyCode = code => code.replace(/^svc-/, '').replace(/[-_\s]/g, '').replace(/^tax/, 'txi');
+    const services = state.catalog.services;
+    return key && (services.find(service => String(service.id).toLowerCase() === key || service.code?.toLowerCase() === key)
+        || services.find(service => service.code && legacyCode(service.code.toLowerCase()) === legacyCode(key))) || null;
+}
+function supportsPet(service, pet) {
+    return Boolean(pet && service?.species_ids?.includes(pet.species_id));
+}
+function canSelectService(service, pet = state.pet) {
+    return supportsPet(service, pet) && (state.guest || service.category === 'pet_hotel' || Number(pet.weight) > 0);
+}
+function selectBookingPet(pet) {
+    const changed = state.pet?.id !== pet?.id;
+    if (!canSelectService(state.service, pet)) {
+        state.service = canSelectService(state.entryService, pet) ? state.entryService : null;
+        state.addonIds = [];
+    } else if (changed) state.addonIds = [];
+    state.pet = pet; state.room = null; state.quote = null;
 }
 const state = { step: 1, pet: null, service: null, room: null, quote: null, details: null, busy: false, pets: [], profile: null, preferredStaff: null, availability: null, catalog: { services: [], rooms: [] } };
 let db, requestId, journalKey, draftKey;
@@ -65,7 +83,7 @@ function saveBookingDraft() {
     try {
         sessionStorage.setItem(draftKey, JSON.stringify({
             step: Math.min(state.step, 3), petId: state.pet.id, serviceId: state.service?.id,
-            contactPhone: state.contactPhone, addonIds: state.addonIds
+            contactPhone: state.contactPhone, addonIds: state.addonIds, entryService: state.entryServiceKey
         }));
     } catch { }
 }
@@ -76,6 +94,11 @@ function clearBookingDraft() {
     try { if (draftKey) sessionStorage.removeItem(draftKey); } catch { }
 }
 function restoreBookingForm(draft) {
+    const preferred = bookingServiceParam();
+    state.entryService = findBookingService(preferred);
+    state.entryServiceKey = state.entryService?.id || preferred;
+    state.service = state.entryService;
+    const sameEntry = !preferred || draft?.entryService === state.entryServiceKey || (!draft?.entryService && draft?.serviceId === state.entryService?.id);
     if (!state.guest) {
         state.pet = state.pets.find(pet => pet.id === draft?.petId) || null;
         if (state.pet && typeof draft.contactPhone === 'string') state.contactPhone = draft.contactPhone;
@@ -83,8 +106,9 @@ function restoreBookingForm(draft) {
     renderPets(draft?.petId);
     const canResume = state.pet?.id === draft?.petId && state.pet &&
         (state.guest ? state.guestContext.contact : /^[+]?[0-9]{8,15}$/.test(bookingContactPhone()));
-    if (canResume) {
-        state.service = state.catalog.services.find(service => service.id === draft.serviceId) || state.service;
+    if (canResume && sameEntry) {
+        const savedService = state.catalog.services.find(service => service.id === draft.serviceId);
+        if (canSelectService(savedService)) state.service = savedService;
         if (state.service?.id === draft.serviceId && Array.isArray(draft.addonIds)) state.addonIds = draft.addonIds;
         if (draft.step >= 2) {
             renderServices();
@@ -220,12 +244,12 @@ function renderPets(selectedPetId) {
     if (state.disposed) return;
     if (state.guest) return renderGuestPets({
         root: el('step1'), db, context: state.guestContext, breeds: state.breeds, species: state.species, selectedPetId,
-        onChoose: pet => { state.pet = pet; state.service = null; state.addonIds = []; state.room = null; state.quote = null; summary(); },
+        onChoose: pet => { selectBookingPet(pet); summary(); },
         onNext: () => { renderServices(); show(2); }, onContext: context => { state.guestContext = context; state.profile = context.contact; summary(); }
     });
     el('step1').innerHTML = heading('Chọn bé cưng') + `<div class="booking-owner"><span>Thông tin chủ nuôi</span><strong>${escape(state.profile?.name || 'Chưa cập nhật tên')}</strong><span>${escape(state.profile?.phone || '')}${state.profile?.email ? ' · ' + escape(state.profile.email) : ''}</span><a href="/user#profile">Cập nhật thông tin</a></div><div class="booking-pet-cards" role="group" aria-label="Chọn bé cưng">${state.pets.map(p => `<button type="button" class="booking-pet-card" data-pet="${escape(p.id)}" aria-pressed="false"><strong>${escape(p.name)}</strong><span>${escape([p.species, p.breed].filter(Boolean).join(' · '))}</span><span>${Number(p.weight) > 0 ? escape(p.weight) + ' kg' : 'Chưa có cân nặng'}</span>${p.allergy ? `<small>Dị ứng: ${escape(p.allergy)}</small>` : ''}${p.safety_note ? `<small>${escape(p.safety_note)}</small>` : ''}</button>`).join('')}</div><p id="bookingPetSelected" class="field-note"></p><p><a href="/user#pets">Thêm hoặc cập nhật hồ sơ bé cưng</a></p>` + navigation(1);
     el('step1').querySelectorAll('[data-pet]').forEach(btn => btn.onclick = () => {
-        state.pet = state.pets.find(p => p.id === btn.dataset.pet); state.service = null; state.addonIds = []; state.quote = null; state.room = null;
+        selectBookingPet(state.pets.find(p => p.id === btn.dataset.pet));
         el('step1').querySelectorAll('[data-pet]').forEach(b => { b.classList.toggle('selected', b === btn); b.setAttribute('aria-pressed', String(b === btn)); });
         el('bookingPetSelected').textContent = Number(state.pet.weight) > 0 ? '' : 'Bé chưa có cân nặng. Cần cập nhật hồ sơ trước khi chọn dịch vụ tắm, cắt tỉa hoặc đưa đón.';
         el('step1Next').disabled = false; summary();
@@ -243,7 +267,7 @@ function renderPets(selectedPetId) {
     el('bookingAddPet').onclick = () => openInline('new'); el('bookingEditPet').onclick = () => openInline('pet');
     async function refreshed(selectedId) {
         const [profile, pets] = await Promise.all([rpc('customer_profile_snapshot'), rpc('own_booking_pets')]);
-        state.profile = profile; state.pets = pets; state.pet = pets.find(p => p.id === selectedId) || null; state.quote = null; state.service = null;
+        state.profile = profile; state.pets = pets; selectBookingPet(pets.find(p => p.id === selectedId) || null);
         renderPets(); if (state.pet) el('step1').querySelector(`[data-pet="${state.pet.id}"]`)?.click(); summary();
     }
     function openInline(kind) {
@@ -261,11 +285,16 @@ function renderPets(selectedPetId) {
 function renderServices() {
     clearHold();
     const currentService = state.service; state.quote = null;
-    el('step2').innerHTML = heading('Chọn dịch vụ') + `<div class="booking-form"><label for="bookingServiceSearch">Tìm dịch vụ cho ${escape(state.pet.name)}</label><input id="bookingServiceSearch" type="search" placeholder="Tên gói hoặc nhu cầu chăm sóc"><div class="booking-service-filters"><button type="button" data-category="all" class="active">Tất cả</button>${Object.entries(categories).map(([key, label]) => `<button type="button" data-category="${key}">${label}</button>`).join('')}</div><div id="bookingServiceCards" class="booking-service-cards" data-lenis-prevent></div><div id="bookingAddons"></div></div>` + navigation(2);
+    el('step2').innerHTML = heading('Chọn dịch vụ') + `<div class="booking-form"><p id="bookingServiceNotice" class="field-note" role="status" hidden></p><label for="bookingServiceSearch">Tìm dịch vụ cho ${escape(state.pet.name)}</label><input id="bookingServiceSearch" type="search" placeholder="Tên gói hoặc nhu cầu chăm sóc"><div class="booking-service-filters"><button type="button" data-category="all" class="active">Tất cả</button>${Object.entries(categories).map(([key, label]) => `<button type="button" data-category="${key}">${label}</button>`).join('')}</div><div id="bookingServiceCards" class="booking-service-cards" data-lenis-prevent></div><div id="bookingAddons"></div></div>` + navigation(2);
     el('bookingServiceCards')?.addEventListener('wheel', e => e.stopPropagation(), { passive: true });
     const choose = service => {
         if (service?.id !== state.service?.id) state.addonIds = [];
         state.service = service; state.quote = null; state.room = null; el('step2Next').disabled = !service;
+        const notice = el('bookingServiceNotice');
+        notice.hidden = Boolean(service || !state.entryServiceKey);
+        if (!notice.hidden) notice.textContent = !state.entryService ? 'Dịch vụ trong liên kết hiện không nhận đặt lịch.'
+            : !supportsPet(state.entryService, state.pet) ? 'Dịch vụ trong liên kết chưa hỗ trợ loài của bé.'
+                : 'Cần cập nhật cân nặng của bé để đặt dịch vụ này.';
         el('bookingAddons').innerHTML = (service?.addons || []).map(a => `<label class="d-block my-3"><input type="checkbox" class="booking-addon" value="${escape(a.id)}" ${a.required ? 'checked disabled' : state.addonIds?.includes(a.id) ? 'checked' : ''}> ${escape(a.name)} · ${money(a.price)}${a.required ? ' <span class="required">*</span>' : ''}</label>`).join('');
         summary();
     };
@@ -273,13 +302,13 @@ function renderServices() {
         state.addonIds = [...el('bookingAddons').querySelectorAll('.booking-addon:checked:not(:disabled)')].map(input => input.value);
         summary();
     };
-    const supported = () => state.catalog.services.filter(s => (s.species_ids || []).includes(state.pet.species_id));
+    const supported = state.catalog.services.filter(service => supportsPet(service, state.pet));
     let category = 'all';
     const renderCards = () => {
         const search = el('bookingServiceSearch').value.trim().toLocaleLowerCase('vi');
-        const list = supported().filter(s => (category === 'all' || s.category === category) && [s.name, s.description].join(' ').toLocaleLowerCase('vi').includes(search));
+        const list = supported.filter(s => (category === 'all' || s.category === category) && [s.name, s.description].join(' ').toLocaleLowerCase('vi').includes(search));
         el('bookingServiceCards').innerHTML = list.map(s => {
-            const missing = !state.guest && s.category !== 'pet_hotel' && !(Number(state.pet.weight) > 0);
+            const missing = !canSelectService(s);
             const isSelected = state.service?.id === s.id;
             const price = getServicePriceText(s);
             return `<button type="button" class="booking-service-card ${isSelected ? 'selected' : ''}" data-service="${escape(s.id)}" ${missing ? 'disabled' : ''} aria-pressed="${isSelected}">
@@ -287,23 +316,23 @@ function renderServices() {
      <span class="booking-service-tag">${escape(categories[s.category] || '')} · ${s.duration} phút</span>
      <span class="booking-service-price" ${price ? '' : 'hidden'}>${escape(price)}</span>
     </div>
-    <strong>${escape(toSentenceCase(s.name))}</strong>
+    <strong>${escape(toSentenceCase(s.name))}</strong>${isSelected ? '<span>Đã chọn</span>' : ''}
     <small>${escape(s.description || '')}</small>
     ${missing ? '<span class="field-error">Cần cập nhật cân nặng cho bé</span>' : ''}
    </button>`;
         }).join('') || '<p>Không có dịch vụ phù hợp với loài của bé và bộ lọc này.</p>';
-        el('bookingServiceCards').querySelectorAll('[data-service]').forEach(btn => btn.onclick = () => { choose(supported().find(s => s.id === btn.dataset.service)); renderCards(); });
+        el('bookingServiceCards').querySelectorAll('[data-service]').forEach(btn => btn.onclick = () => { choose(supported.find(s => s.id === btn.dataset.service)); renderCards(); });
     };
     el('bookingServiceSearch').oninput = renderCards;
     el('step2').querySelectorAll('[data-category]').forEach(btn => btn.onclick = () => { category = btn.dataset.category; el('step2').querySelectorAll('[data-category]').forEach(b => b.classList.toggle('active', b === btn)); renderCards(); });
-    const params = new URLSearchParams(location.search), preferred = params.get('service') || params.get('serviceId') || params.get('id');
-    const preset = (currentService && supported().some(s => s.id === currentService.id)) ? currentService : supported().find(s => [s.id, s.code, s.code.replace(/^SVC-/, '').replaceAll('-', '').replace(/^TAX/, 'TXI')].includes(preferred));
-    choose(preset && (state.guest || preset.category === 'pet_hotel' || Number(state.pet.weight) > 0) ? preset : null);
+    const preset = canSelectService(currentService) ? currentService : canSelectService(state.entryService) ? state.entryService : null;
+    if (preset) supported.sort((a, b) => Number(b.id === preset.id) - Number(a.id === preset.id));
+    choose(preset);
     renderCards();
     const cards = el('bookingServiceCards');
     if (!state.priceEstimates) void loadServiceCardEstimates().then(() => {
         if (state.disposed || !cards.isConnected) return;
-        const services = new Map(supported().map(service => [String(service.id), service]));
+        const services = new Map(supported.map(service => [String(service.id), service]));
         cards.querySelectorAll('[data-service]').forEach(card => {
             const price = card.querySelector('.booking-service-price');
             const service = services.get(card.dataset.service);
@@ -664,7 +693,7 @@ async function init() {
         if ((auth.error || !auth.data?.user) && isGuestShopper()) {
             state.guest = true; const firstStepLabel = document.querySelector('#bookingStepper [data-step="1"] .step-label'); if (firstStepLabel) firstStepLabel.textContent = 'Thông tin đặt lịch'; journalKey = 'pawpal_guest_booking_request_v1';
             const params = new URLSearchParams(location.search);
-            const explicitService = params.get('service') || params.get('serviceId') || params.get('id');
+            const explicitService = bookingServiceParam();
             let saved = sessionStorage.getItem(journalKey);
             if (saved && (explicitService || history.state?.guestBookingReceiptId !== saved)) {
                 sessionStorage.removeItem(journalKey);
@@ -675,7 +704,6 @@ async function init() {
             const receiptId = params.get('bookingSuccess') || saved;
             if (receiptId) { try { await renderBookingReceipt(root, receiptId); clearBookingDraft(); return; } catch (error) { if (error.status !== 404) throw error; } }
             const data = await startupRead(() => loadGuestBookingContext(db)); if (state.disposed) return; state.catalog = data.catalog; state.breeds = data.breeds; state.species = data.species; state.guestContext = data.context; state.profile = data.context.contact;
-            presetServiceFromUrl();
             restoreBookingForm(readBookingDraft()); bindStepper(); return;
         }
         if (auth.error || !auth.data?.user) { el('step1').innerHTML = heading('Đăng nhập để đặt lịch') + '<p>Phiên đăng nhập chưa có hoặc đã hết hiệu lực. Vui lòng đăng nhập để chọn bé cưng của bạn.</p><a class="btn-cta" href="/login?redirect=%2Fbooking&reason=session-expired">Đăng nhập</a>'; show(1); return; }
@@ -702,7 +730,6 @@ async function init() {
             return;
         }
 
-        presetServiceFromUrl();
         restoreBookingForm(readBookingDraft());
         if (!pets.length) el('bookingPetSelected').textContent = 'Bạn chưa có hồ sơ bé cưng đang hoạt động. Hãy thêm hồ sơ trước khi đặt lịch.';
         bindStepper();

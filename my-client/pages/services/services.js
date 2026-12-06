@@ -481,7 +481,7 @@ function renderServices() {
                     </div>
                 </a>
                 <div class="service-card-actions">
-                    <a href="/pages/services/booking/booking.html?service=${service.serviceId}" class="service-btn-book">Đặt lịch ngay</a>
+                    <a href="/booking?service=${encodeURIComponent(service.dbId || service.serviceId)}" class="service-btn-book">Đặt lịch ngay</a>
                 </div>
             </div>
         `;

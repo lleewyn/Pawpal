@@ -183,7 +183,7 @@ function populateServiceInfo() {
     const btnPanelBook = document.getElementById('btnPanelBook');
 
     if (btnPanelBook) {
-        btnPanelBook.href = `/booking?service=${encodeURIComponent(serviceData.serviceId)}`;
+        btnPanelBook.href = `/booking?service=${encodeURIComponent(serviceData.dbId || serviceData.serviceId)}`;
     }
 
     if (statusEl) {
@@ -404,7 +404,7 @@ function recalculatePrice() {
         stickySub.textContent = `Gói: ${selectedWeight} • ${selectedPetType}`;
     }
 
-    const bookingParams = new URLSearchParams({service:serviceData.dbId});
+    const bookingParams = new URLSearchParams({service:serviceData.dbId || serviceData.serviceId});
 
     const bookingUrl = `/booking?${bookingParams.toString()}`;
     const stickyBookAction = document.getElementById('btnStickyBookAction');
@@ -1047,7 +1047,7 @@ async function setupRelatedServices() {
                     </div>
                 </a>
                 <div class="service-card-actions">
-                    <a href="/booking?service=${encodeURIComponent(service.serviceId)}" class="service-btn-book">Đặt lịch ngay</a>
+                    <a href="/booking?service=${encodeURIComponent(service.dbId || service.serviceId)}" class="service-btn-book">Đặt lịch ngay</a>
                 </div>
             </div>
         `;
