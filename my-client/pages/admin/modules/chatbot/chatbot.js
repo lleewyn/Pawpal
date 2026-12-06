@@ -137,8 +137,11 @@ render:async(ctx)=>{if(ctx.kind==='staff-copilot')return renderStaffCopilot(ctx)
                 const conversations = await read('conversations', { id });
                 if (!ctx.isCurrent()) return true;
                 if (!conversations.length) { card(root).append(el('p', 'Không tìm thấy hội thoại được giao.')); return true; }
-                const transcript=card(root,'Hội thoại được giao'),transcriptContent=el('div',null,'workspace-chat-transcript'),transcriptPager=el('nav',null,'workspace-pager');transcript.append(transcriptContent);transcriptPager.setAttribute('aria-label','Trang tin nhắn hội thoại');root.append(transcriptPager);let transcriptTurn=0,transcriptPage=1;
-                const latestButton=el('button','Có tin nhắn mới','admin-btn admin-btn-secondary workspace-chat-latest');latestButton.type='button';latestButton.hidden=true;transcript.prepend(latestButton);
+                const transcript=card(root),transcriptContent=el('div',null,'workspace-chat-transcript'),transcriptPager=el('nav',null,'workspace-pager');
+                const heading=el('div',null,'workspace-chat-heading'),headingActions=el('div',null,'workspace-chat-heading-actions');
+                heading.append(el('h2','Lịch sử hội thoại','admin-card-title'),headingActions);transcript.append(heading,transcriptContent);
+                transcriptPager.setAttribute('aria-label','Trang tin nhắn hội thoại');root.append(transcriptPager);let transcriptTurn=0,transcriptPage=1;
+                const latestButton=el('button','Có tin nhắn mới','admin-btn admin-btn-secondary workspace-chat-latest');latestButton.type='button';latestButton.hidden=true;headingActions.append(latestButton);
                 const transcriptStatus=el('p','','workspace-error');transcriptStatus.setAttribute('role','status');transcript.append(transcriptStatus);
                 const chatMedia=await import('/scripts/shared/chat-media.mjs');if(!ctx.isCurrent())return true;
                 const chatHeaders=async()=>{const {data,error}=await getSupabaseClient().auth.getSession();if(error||!data.session)throw Error('Vui lòng đăng nhập lại.');return {Authorization:'Bearer '+data.session.access_token};};
@@ -154,7 +157,7 @@ render:async(ctx)=>{if(ctx.kind==='staff-copilot')return renderStaffCopilot(ctx)
                     }
                     await chatGallery.render(slots);
                 }
-                if(PawpalAdminAccess.state.user.permissions.includes('work.copilot.use')){const assistant=el('button','Soạn nháp với trợ lý','admin-btn admin-btn-secondary');assistant.type='button';assistant.onclick=()=>go('tab-ai-copilot?conversation='+encodeURIComponent(id));transcript.prepend(assistant);}
+                if(PawpalAdminAccess.state.user.permissions.includes('work.copilot.use')){const assistant=el('button','Soạn nháp với trợ lý','admin-btn admin-btn-secondary');assistant.type='button';assistant.onclick=()=>go('tab-ai-copilot?conversation='+encodeURIComponent(id));headingActions.append(assistant);}
                 async function loadTranscript(page=1){
                     const current=++transcriptTurn;
                     if(!transcriptContent.childElementCount)window.PawpalAdmin.renderBlockSkeleton(transcriptContent,'Đang tải hội thoại');
@@ -192,7 +195,7 @@ render:async(ctx)=>{if(ctx.kind==='staff-copilot')return renderStaffCopilot(ctx)
                     input.id = 'staffChatReply'; input.maxLength = 8000; input.rows = 3; input.required = true; label.htmlFor = input.id; send.type = 'button';
                     const star = el('span', ' *'); star.style.color = '#DC2626'; label.append(star);
                     const message = el('p', '', 'workspace-error'); message.setAttribute('role', 'alert');
-                    const mediaRoot=el('div');let chatMessageId=crypto.randomUUID();
+                    const mediaRoot=el('div',null,'workspace-chat-draft');let chatMessageId=crypto.randomUUID();
                     chatEditor=chatMedia.createChatMediaDraft({root:mediaRoot,headers:chatHeaders,getContext:async()=>({conversation:id,message:chatMessageId})});
                     const mode=el('select',null,'admin-input');mode.id='staffChatMode';mode.setAttribute('aria-label','Hình thức trao đổi');mode.append(new Option('Trả lời khách','send'),new Option('Ghi chú nội bộ','note'));const drafts={send:'',note:conversations[0].internal_note||''};let previousMode='send';
                     mode.onchange=()=>{drafts[previousMode]=input.value;previousMode=mode.value;input.value=drafts[mode.value];label.replaceChildren(el('span',mode.value==='note'?'Ghi chú nội bộ':'Tin nhắn trả lời'));if(mode.value==='send')label.append(star);input.required=mode.value==='send';mediaRoot.hidden=mode.value!=='send';send.textContent=mode.value==='note'?'Lưu ghi chú':'Gửi tin nhắn';message.textContent='';};
@@ -220,7 +223,7 @@ render:async(ctx)=>{if(ctx.kind==='staff-copilot')return renderStaffCopilot(ctx)
                     };
                     send.onclick = submit; form.addEventListener('submit', event => { event.preventDefault(); submit(); });
                     const resolve=el('button','Kết thúc hội thoại','admin-btn admin-btn-secondary');resolve.type='button';resolve.onclick=()=>window.PawpalStaffChatResolution.open({conversationId:id,onSaved:()=>go('tab-support-queue')});
-                    const actions=el('div',null,'workspace-chat-actions');actions.append(send,resolve);
+                    const actions=el('div',null,'workspace-chat-actions');actions.append(resolve,send);
                     form.append(mode,label,input,mediaRoot,message,actions);composer.append(form);
                 }
                 return true;return true;},
@@ -597,6 +600,8 @@ rowActions:{chat_queue:{enabled:()=>PawpalAdminAccess.state.user.permissions.inc
                     slaDeadline: rc.sla_deadline,
                     isRealDb: true,
                     customerId: rc.customer_id,
+                    archiveAvailable: Object.hasOwn(rc,'archived_at'),
+                    archivedAt: rc.archived_at,
                     canHandoff: rc.customer_profile?.can_handoff === true,
                     customerName: custName,
                     phone: phone,

@@ -3089,13 +3089,15 @@ body.admin-body #cannedLibraryPagination {
 #subtab-tab-live-support .inbox-filter-tabs {
     display: flex;
     flex: 0 0 auto;
-    gap: 0;
+    flex-wrap: wrap;
+    gap: 0 8px;
     padding: 0 8px;
     border-bottom: 1px solid var(--cb-border);
 }
+#subtab-tab-live-support :is(.chat-action-item,.chat-bottom-toolbar)[hidden] { display: none !important; }
 #subtab-tab-live-support .inbox-tab-btn {
     display: inline-flex;
-    flex: 1 1 0;
+    flex: 0 0 auto;
     flex-direction: row;
     align-items: center;
     justify-content: center;

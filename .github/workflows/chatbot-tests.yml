@@ -62,6 +62,7 @@ jobs:
       - run: npm run test:chat:state-sql
       - run: node scripts/test/chat_staff_read_permissions_sql.cjs
       - run: node scripts/test/chat_staff_handoff_signal_sql.cjs
+      - run: node scripts/test/chat_guest_archive_sql.cjs
       - run: npm install --prefix "$RUNNER_TEMP/pawpal-chat-db" --no-audit --no-fund embedded-postgres@17.12.0-beta.19
       - run: PAWPAL_PG_MODULE_ROOT="$RUNNER_TEMP/pawpal-chat-db" npm run test:chat:concurrent
       - run: PAWPAL_PG_MODULE_ROOT="$RUNNER_TEMP/pawpal-chat-db" node scripts/test/chat_staff_take_concurrent.cjs

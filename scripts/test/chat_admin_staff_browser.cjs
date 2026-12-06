@@ -189,7 +189,7 @@ async function staffTakeCase(page){
         body:await readFile('my-client/scripts/shared/chat-media.mjs','utf8')}));
     await page.evaluate(({available,contested,timestamp})=>{
         window.takeRequests=[];let contestedTaken=false;
-        window.PawpalAdminAccess={state:{user:{permissions:['work.chat.handle']}},isAdmin:()=>false,isStaff:()=>true};
+        window.PawpalAdminAccess={state:{user:{permissions:['work.chat.handle','work.copilot.use']}},isAdmin:()=>false,isStaff:()=>true};
         window.PawpalAdmin={renderTableSkeleton:()=>{},renderBlockSkeleton:(node,message)=>{node.textContent=message;}};
         history.replaceState({},'','#tab-support-queue');
         window.getSupabaseClient=()=>({auth:{getSession:async()=>({data:{session:{access_token:'fixture'}}})},rpc:async(name,args)=>{
@@ -238,14 +238,74 @@ async function staffTakeCase(page){
     await eligible.getByLabel('Tác vụ tiếp nhận hội thoại').click();
     await eligible.getByRole('button',{name:'Tiếp nhận',exact:true}).click();
     await page.locator('#staffChatReply').waitFor();
-    assert.equal(await page.getByText('Hội thoại được giao',{exact:true}).isVisible(),true);
+    const history = page.getByRole('heading',{name:'Lịch sử hội thoại',exact:true});
+    const draft = page.getByRole('button',{name:'Soạn nháp với trợ lý',exact:true});
+    const send = page.getByRole('button',{name:'Gửi tin nhắn',exact:true});
+    const resolve = page.getByRole('button',{name:'Kết thúc hội thoại',exact:true});
+    assert.equal(await history.isVisible(),true);
     assert.equal(await page.getByText('Nhân viên đã tiếp nhận hội thoại.',{exact:true}).isVisible(),true);
     assert.equal(await page.locator('.workspace-chat-actions button').count(),2);
+    const [historyBox,draftBox,sendBox,resolveBox] = await Promise.all([history,draft,send,resolve].map(target=>target.boundingBox()));
+    assert.ok(historyBox.x+historyBox.width<draftBox.x&&historyBox.y<draftBox.y+draftBox.height,'The draft button sits beside the history heading');
+    assert.equal(sendBox.y,resolveBox.y,'Reply actions share a row on desktop');
+    assert.ok(resolveBox.x+resolveBox.width+7<=sendBox.x,'Reply actions have visible spacing');
     const requests = await page.evaluate(()=>window.takeRequests);
     assert.deepEqual(requests.map(({p_conversation_id,p_expected_updated_at,p_action})=>[p_conversation_id,p_expected_updated_at,p_action]),
         [[contested,timestamp,'take'],[available,timestamp,'take']]);
     assert.notEqual(requests[0].p_request_id,requests[1].p_request_id);
     await page.screenshot({path:path.join(output,'09-staff-da-tiep-nhan.png'),animations:'disabled'});
+    await page.setViewportSize({width:390,height:844});
+    for(const target of [history,draft,send,resolve]) {
+        const box = await target.boundingBox();
+        assert.ok(box&&box.x>=0&&box.x+box.width<=390,'Staff chat controls stay inside the mobile viewport');
+    }
+    await page.locator('main').screenshot({path:path.join(output,'10-staff-lich-su-va-tra-loi-di-dong.png'),animations:'disabled'});
+}
+
+async function adminGuestArchiveCase(page){
+    const id=randomUUID(),asset=randomUUID();
+    await page.setContent(await readFile(moduleDir+'chatbot.html','utf8'));
+    await page.addStyleTag({content:await readFile(moduleDir+'chatbot.css','utf8')});
+    await page.route('**/scripts/shared/chat-media.mjs',async route=>route.fulfill({contentType:'text/javascript',
+        body:await readFile('my-client/scripts/shared/chat-media.mjs','utf8')}));
+    await page.route('**/api/chat-media?*',route=>route.fulfill({contentType:'image/png',
+        body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAQklEQVR4nGMwbwzHiq68voMVkaqeYdSCUQuGgAXUMgiX+lELRi0YChZQyyBc6kctGLVgKFhALYNwqR+1YNSCIWABAJahVGp6x1DSAAAAAElFTkSuQmCC','base64')}));
+    await page.evaluate(({id,asset})=>{
+        const conversation={id,customerId:null,customerName:'Khách vãng lai · Kiểm thử',status:'bot_handling',archiveAvailable:true,
+            canHandoff:false,updatedAtRaw:'2026-12-01T00:00:00Z',messages:[{id,sender:'user',text:'Mình muốn hỏi giá Pet Hotel.',time:'10:00'}]};
+        const permissions=['chat_conversation.read','chat_conversation.write','audit_log.write'];
+        window.PawpalAdminAccess={state:{user:{permissions}},isAdmin:()=>true};
+        let archived=false;
+        const channel={on:()=>channel,subscribe:()=>channel};
+        window.getSupabaseClient=()=>({channel:()=>channel,removeChannel:()=>{},auth:{getSession:async()=>({data:{session:{access_token:'fixture'}}})},rpc:async(name,args)=>{
+            if(name==='list_own_chat_media')return {data:[{message_id:id,asset_id:asset}]};
+            if(name!=='archive_admin_guest_chat'||args.p_conversation_id!==id||args.p_expected_updated_at!==conversation.updatedAtRaw)throw Error(name);
+            archived=true;window.archiveRequest=args;return {data:args.p_request_id};
+        }});
+        const app=window.PawpalChatbot={state:{liveLoaded:true,liveConversations:[conversation],currentConversation:conversation,currentFilterTab:'all'},
+            showChatbotConfirmModal({onConfirm,message}){window.archivePrompt=message;window.confirmArchive=onConfirm;},
+            async loadInboxSummary(){
+                const visible=archived=== (app.state.currentFilterTab==='archived');
+                app.state.liveConversations=visible?[{...conversation,...(archived?{archivedAt:'2026-12-06T03:00:00Z',status:'closed'}:{})}]:[];
+                app.state.currentConversation=null;
+                app.subtabs.live.renderConversationsList();app.subtabs.live.renderCurrentChat();
+            }};
+    },{id,asset});
+    await page.addScriptTag({content:await readFile(moduleDir+'subtabs/tab-chatbot-live.js','utf8')});
+    await page.locator('#btnChatActionsDots').click();
+    await page.getByRole('button',{name:'Lưu trữ hội thoại',exact:true}).click();
+    assert.match(await page.evaluate(()=>window.archivePrompt),/vẫn xem lại tin nhắn và ảnh/);
+    assert.equal(await page.evaluate(()=>Boolean(window.archiveRequest)),false);
+    await page.evaluate(()=>window.confirmArchive());
+    assert.equal(await page.locator('.conversation-item').count(),0);
+    await page.locator('#filterTabArchived').click();
+    await page.locator('.conversation-item').getByText('Khách vãng lai · Kiểm thử',{exact:true}).click();
+    await page.locator('#chatMessagesTimeline').getByText('Mình muốn hỏi giá Pet Hotel.',{exact:true}).waitFor();
+    await page.getByAltText('Ảnh trong cuộc trò chuyện').waitFor();
+    assert.equal(await page.locator('.chat-bottom-toolbar').isHidden(),true);
+    assert.equal(await page.locator('#chatMessageInput').isDisabled(),true);
+    assert.equal(await page.locator('#btnArchiveGuestChat').isHidden(),true);
+    await page.locator('#subtab-tab-live-support').screenshot({path:path.join(output,'11-admin-khach-vang-lai-da-luu-tru.png'),animations:'disabled'});
 }
 
 async function main(){
@@ -253,7 +313,7 @@ async function main(){
     await mkdir(output,{recursive:true});
     const browser=await chromium.launch({channel:process.env.PAWPAL_BROWSER_CHANNEL||'chrome',headless:true});
     try{
-        for(const check of live?[adminCase,staffCase,matrixCase]:[adminCase,staffCase,matrixCase,staffTranscriptCase,staffTakeCase]){
+        for(const check of live?[adminCase,staffCase,matrixCase]:[adminCase,staffCase,matrixCase,staffTranscriptCase,staffTakeCase,adminGuestArchiveCase]){
             const page=await browser.newPage({viewport:{width:1250,height:850}});
             await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body class="admin-body"><main class="admin-preview-content staff-workspace"></main></body>'}));
             await page.goto('http://localhost:4173/');

@@ -461,7 +461,7 @@
                 ? '<span class="admin-badge conv-member-badge badge-success">Thành viên</span>' 
                 : '';
 
-            const handoverTag = `<span class="admin-badge badge-neutral" style="font-size: 10.5px; height: 20px; padding: 0 6px;">${conv.isHandover ? 'Nhân viên' : conv.status === 'waiting_agent' ? 'Chờ nhân viên' : 'Bot'}</span>`;
+            const handoverTag = `<span class="admin-badge badge-neutral" style="font-size: 10.5px; height: 20px; padding: 0 6px;">${conv.archivedAt ? 'Đã lưu trữ' : conv.isHandover ? 'Nhân viên' : conv.status === 'waiting_agent' ? 'Chờ nhân viên' : 'Bot'}</span>`;
             const sla = formatSlaInfo(conv);
 
             const item = document.createElement('div');
@@ -479,7 +479,7 @@
                         ${trendHtml}${sentimentDot}
                         ${handoverTag}
                         ${conv.hasNewCustomerMessage?'<span class="conv-new-message">Có tin nhắn mới</span>':''}
-                        <span class="sla-timer-pill ${sla.className} sla-pill-${conv.id}">${sla.text}</span>
+                        ${conv.archivedAt?'':`<span class="sla-timer-pill ${sla.className} sla-pill-${conv.id}">${sla.text}</span>`}
                     </div>
                 </div>
             `;
@@ -512,11 +512,24 @@
         container.appendChild(more);
     }
 
+    function canArchiveGuest(conversation) {
+        const access=window.PawpalAdminAccess;
+        const permissions=access?.state?.user?.permissions;
+        return Boolean(access?.isAdmin() && permissions?.includes('chat_conversation.read') && permissions.includes('chat_conversation.write') && permissions.includes('audit_log.write') &&
+            conversation?.archiveAvailable && conversation.customerId===null && !conversation.assignedStaffId && !conversation.archivedAt);
+    }
+
     function renderCurrentChat() {
         const mediaTurn=++chatMediaTurn;chatMediaGallery?.clear();
         const timeline=document.getElementById('chatMessagesTimeline');
         const selected=PawpalChatbot.state?.currentConversation;
         const unavailable=!selected||['closed','resolved','completed','blocked'].includes(selected.status);
+        const replyTools=document.querySelector('#subtab-tab-live-support .chat-bottom-toolbar');
+        if(replyTools)replyTools.hidden=Boolean(selected?.archivedAt);
+        const archive=document.getElementById('btnArchiveGuestChat');
+        if(archive){archive.hidden=!canArchiveGuest(selected);archive.disabled=!selected||pendingConversationOperations.has(selected.id);}
+        const complete=document.getElementById('btnResolveChatAction');
+        if(complete)complete.hidden=canArchiveGuest(selected) && !selected.isHandover;
         for(const id of ['btnRewardPoints','btnEscalateManager','btnResolveChatAction','btnHeaderResolveChat','btnToggleTakeover','btnSendLiveMessage','btnAdminChatAttach']){
             const button=document.getElementById(id);if(button)button.disabled=unavailable;
         }
@@ -594,7 +607,7 @@
         if(mediaHost){mediaHost.replaceChildren();const draft=chatMediaDrafts.get(currentConversation.id);if(draft){mediaHost.append(draft.root);draft.editor.freeze(!canSend||Boolean(draft.payload));}}
         if (takeoverBtn) {
             takeoverBtn.disabled = !currentConversation.canHandoff || conversationClosed || operationPending || Boolean(currentConversation.assignedStaffId && !ownsConversation(currentConversation));
-            takeoverBtn.textContent = conversationClosed ? 'Đã kết thúc' : !currentConversation.canHandoff ? 'Chưa kích hoạt tài khoản' : currentConversation.isHandover ? 'Trả lại AI' : 'Tiếp nhận';
+            takeoverBtn.textContent = currentConversation.archivedAt ? 'Đã lưu trữ' : conversationClosed ? 'Đã kết thúc' : !currentConversation.canHandoff ? 'Chưa kích hoạt tài khoản' : currentConversation.isHandover ? 'Trả lại AI' : 'Tiếp nhận';
             takeoverBtn.className = 'admin-btn btn-takeover-compact ' + (currentConversation.isHandover ? 'admin-btn-secondary' : 'admin-btn-primary');
         }
 
@@ -610,7 +623,7 @@
             composerStatusEl.innerHTML = currentConversation.isHandover
                 ? 'Chế độ: <strong>Nhân viên trực tiếp (Đang mở)</strong>'
                 : currentConversation.status === 'waiting_agent' ? 'Chế độ: <strong>Chờ nhân viên tiếp nhận</strong>' : 'Chế độ: <em>Bot tự động (Bấm "Tiếp nhận" để trả lời)</em>';
-            if (conversationClosed) composerStatusEl.textContent = 'Hội thoại đã kết thúc';
+            if (conversationClosed) composerStatusEl.textContent = currentConversation.archivedAt ? 'Hội thoại đã lưu trữ' : 'Hội thoại đã kết thúc';
         }
 
         const timelineEl = document.getElementById('chatMessagesTimeline');
@@ -1481,6 +1494,28 @@
         }
         btnResolveAction?.addEventListener('click', openResolveModal);
         btnHeaderResolve?.addEventListener('click', openResolveModal);
+        document.getElementById('btnArchiveGuestChat')?.addEventListener('click',()=>{
+            const c=getCurrentConversationSafe();
+            if(!canArchiveGuest(c)||pendingConversationOperations.has(c.id))return;
+            const request=crypto.randomUUID();
+            PawpalChatbot.showChatbotConfirmModal?.({title:'Lưu trữ hội thoại',confirmText:'Lưu trữ',
+                message:'Hội thoại sẽ rời hộp thư. Bạn vẫn xem lại tin nhắn và ảnh trong mục Đã lưu trữ.',
+                onConfirm:async()=>{
+                    if(getCurrentConversationSafe()?.id!==c.id||pendingConversationOperations.has(c.id))return;
+                    pendingConversationOperations.add(c.id);renderCurrentChat();
+                    try{
+                        const {data,error}=await supabase.rpc('archive_admin_guest_chat',{p_request_id:request,p_conversation_id:c.id,p_expected_updated_at:c.updatedAtRaw});
+                        if(error||data!==request)throw error||Error('invalid_chat_archive_receipt');
+                        await PawpalChatbot.loadInboxSummary();
+                        PawpalChatbot.showToast?.('Đã lưu trữ hội thoại.', 'success');
+                    }catch(error){
+                        const message=error.code==='PT409'?'Hội thoại đã thay đổi. Đã tải lại hộp thư để bạn kiểm tra.':
+                            error.code==='42501'?'Bạn không có quyền lưu trữ hội thoại này.':'Chưa xác nhận lưu trữ. Hãy kiểm tra mục Đã lưu trữ.';
+                        if(error.code!=='42501')await PawpalChatbot.loadInboxSummary();
+                        PawpalChatbot.showToast?.(message,'error');
+                    }finally{pendingConversationOperations.delete(c.id);renderCurrentChat();}
+                }});
+        });
         document.querySelector('#modalResolveChatOverlay form')?.addEventListener('submit', e => e.preventDefault());
         btnConfirmResolve?.addEventListener('click', async () => {
             if (!resolveTarget || btnConfirmResolve.disabled) return;

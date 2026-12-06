@@ -855,7 +855,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Version tĩnh cho cache-busting — cập nhật sau mỗi đợt deploy
-    const MODULE_SCRIPT_VERSION = '20261206_rma_availability';
+    const MODULE_SCRIPT_VERSION = '20261206_guest_chat_archive';
     const moduleHtmlRequests = new Map();
     const moduleScriptRequests = new Map();
     const prefetchedModuleScripts = new Set();
