@@ -2191,7 +2191,50 @@ body.product-detail-public{background:#fff;color:#274b39;font-family:Inter,syste
 .product-detail-public .product-reviews-section>.container{font-size:14px;color:#526d5b}
 .product-detail-public #productReviewFilter{margin:0 0 20px 12px;padding:8px 30px 8px 12px;border:1px solid #d1decf;border-radius:9px;background:#fff;color:#31553f;font-family:Inter,system-ui,sans-serif;font-size:13px}
 .product-detail-public .product-reviews-section .btn-outline-success{display:inline-block;margin:0 22px 20px 0;border:1px solid #d1decf;background:#f1f5ed;color:#31553f;border-radius:9px;font-size:13px;padding:9px 14px}
-.product-detail-public .review-item{box-shadow:none;border:0;border-bottom:1px solid #e4eadd;border-radius:0;padding:20px 0}
+.product-detail-public #reviewsContainer .review-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 18px 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+.product-detail-public #reviewsContainer .review-item + .review-item {
+    border-top: 1px solid #e4eadd;
+}
+.product-detail-public .reviewer-avatar {
+    width: 40px;
+    height: 40px;
+    margin: 0;
+    background: #eef5f1;
+    color: #214939;
+}
+.product-detail-public .reviewer-name {
+    color: #214939;
+    font-size: 15px;
+    overflow-wrap: anywhere;
+}
+.product-detail-public .review-verified-badge {
+    padding: 4px 8px;
+    background: #eef5f1;
+    border-radius: 9px;
+    font-size: 11px;
+}
+.product-detail-public .review-date { color: #637a69; font-size: 12px; }
+.product-detail-public .review-meta-info { gap: 10px; margin: 6px 0 0; }
+.product-detail-public .review-stars { font-size: 15px; letter-spacing: 1px; gap: 0; }
+.product-detail-public .review-stars .star.filled { color: #a8751d; }
+.product-detail-public .review-text {
+    margin-top: 10px;
+    font-size: 14px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.product-detail-public .review-media-list { gap: 8px; margin-top: 12px; }
+.product-detail-public .review-media-thumb { width: 76px; height: 76px; border-radius: 9px; }
+.product-detail-public .seller-reply { margin-top: 12px; border: 0; border-radius: 9px; }
+.product-detail-public .seller-reply .reply-content { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .product-detail-public #productReviewPages button{border:0;background:transparent;color:#31553f;padding:6px 12px}
 .product-detail-public .you-may-like-section,.product-detail-public .related-products-section,.product-detail-public .recently-viewed-section{background:#fff;padding:24px 0 40px}
 .product-detail-public .product-card{border:1px solid #dce5d8;border-radius:9px;background:#fff;box-shadow:none;overflow:hidden}

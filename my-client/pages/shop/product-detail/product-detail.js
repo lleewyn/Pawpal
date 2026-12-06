@@ -927,6 +927,40 @@ function renderProductDetails(product, {preserveVariants=false}={}) {
 }
 function escapeHtml(value) { return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
+function renderProductReview(review) {
+    const displayName = review.customerName || 'Người mua ẩn danh';
+    const initials = review.customerName
+        ? displayName.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('vi-VN')
+        : '•';
+    const rating = Number(review.rating);
+    const date = new Date(review.createdAt);
+    const dateLabel = date.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+    const gallery = (review.media || []).map((url, index) => `
+        <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="Mở ảnh đánh giá ${index + 1}">
+            <img class="review-media-thumb" src="${escapeHtml(url)}" alt="" loading="lazy">
+        </a>`).join('');
+
+    return `<article class="review-item">
+        <div class="reviewer-avatar" aria-hidden="true">${escapeHtml(initials)}</div>
+        <div class="reviewer-meta">
+            <div class="reviewer-top-row">
+                <div class="reviewer-info-left">
+                    <strong class="reviewer-name">${escapeHtml(displayName)}</strong>
+                    <span class="review-verified-badge">Đã mua hàng</span>
+                </div>
+                <time class="review-date" datetime="${escapeHtml(review.createdAt)}">${dateLabel}</time>
+            </div>
+            <div class="review-meta-info">
+                <span class="review-stars" role="img" aria-label="${rating} trên 5 sao"><span class="star filled" aria-hidden="true">${'★'.repeat(rating)}</span><span class="star" aria-hidden="true">${'★'.repeat(5 - rating)}</span></span>
+                ${review.variantName ? `<span class="review-variant-tag">Phân loại ${escapeHtml(review.variantName)}</span>` : ''}
+            </div>
+            ${review.content?.trim() ? `<p class="review-text">${escapeHtml(review.content)}</p>` : ''}
+            ${gallery ? `<div class="review-media-list">${gallery}</div>` : ''}
+            ${review.shopReply ? `<div class="seller-reply"><p class="reply-header">Phản hồi cửa hàng</p><p class="reply-content">${escapeHtml(review.shopReply)}</p></div>` : ''}
+        </div>
+    </article>`;
+}
+
 function loadPublicProductDetails(product){
     document.getElementById('productUsageContent').textContent=product.usage || 'Chưa có hướng dẫn sử dụng được công bố cho sản phẩm này.';
     const count=Number(product.reviewCount)||0,rating=Number(product.rating)||0;
@@ -998,13 +1032,8 @@ async function loadPublicProductReviews(product){
                 const variantMatch = filterVariant === 'all' || (r.variantName || r.variant_name || '').trim() === filterVariant;
                 return starMatch && variantMatch;
             }),pages=Math.max(1,Math.ceil(selected.length/10));page=Math.min(page,pages-1);
-            document.getElementById('reviewsContainer').innerHTML=selected.slice(page*10,page*10+10).map(r=>`<article class="review-item"><p>Khách đã mua hàng · ${Number(r.rating)} / 5 · ${escapeHtml(new Date(r.createdAt).toLocaleDateString('vi-VN'))}</p>${r.content?.trim() ? `<p>${escapeHtml(r.content)}</p>` : ''}<p>Phân loại: <strong>${escapeHtml(r.variantName || r.variant_name || 'Tiêu chuẩn')}</strong></p>${r.shopReply?`<div class="seller-reply"><strong>Phản hồi cửa hàng</strong><p>${escapeHtml(r.shopReply)}</p></div>`:''}</article>`).join('') || '<p>Không có đánh giá phù hợp.</p>';
-            document.querySelectorAll('#reviewsContainer article').forEach((article,index)=>{
-                const media=selected.slice(page*10,page*10+10)[index]?.media||[];if(!media.length)return;
-                const gallery=document.createElement('div');gallery.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
-                for(const url of media){const link=document.createElement('a'),image=document.createElement('img');link.href=url;link.target='_blank';link.rel='noopener noreferrer';image.src=url;image.alt='Ảnh đánh giá';image.loading='lazy';image.style.cssText='width:80px;height:80px;object-fit:cover;border-radius:9px';link.append(image);gallery.append(link);}
-                article.querySelectorAll('p')[1]?.after(gallery);
-            });
+            document.getElementById('reviewsContainer').innerHTML = selected.slice(page * 10, page * 10 + 10)
+                .map(renderProductReview).join('') || '<p>Không có đánh giá phù hợp.</p>';
             const nav=document.getElementById('productReviewPages');nav.innerHTML=`<button type="button" id="productReviewsPrev" ${page===0?'disabled':''}>&lt;</button><span>${page+1} / ${pages}</span><button type="button" id="productReviewsNext" ${page===pages-1?'disabled':''}>&gt;</button>`;nav.querySelector('#productReviewsPrev').onclick=()=>{page--;render();};nav.querySelector('#productReviewsNext').onclick=()=>{page++;render();};
         };
         const changeStarFilter=value=>{filterStar=value;page=0;document.getElementById('productReviewFilter').value=value;chips.querySelectorAll('button').forEach(btn=>{const active=btn.dataset.filter===String(value);btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));});render();syncPagination();};

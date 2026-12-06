@@ -520,7 +520,7 @@ async function getProductReviews(productId) {
             rating: r.rating,
             content: r.review_content,
             createdAt: r.created_at,
-            customerName: 'Khách đã mua hàng',
+            customerName: r.customer_display_name?.trim() || '',
             variantName: r.variant_name || '',
             hasMedia: Boolean(reviewImages.get(r.id)?.length),
             media: reviewImages.get(r.id)||[],
