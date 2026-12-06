@@ -2126,6 +2126,7 @@ body.booking-page-body{background:#fff;color:#274b39;font-family:Inter,system-ui
 @media(max-width:576px){.booking-page-body .booking-confirm-notice{padding:16px}}
 .booking-page-body .booking-receipt{max-width:720px;margin:12px auto 60px;padding:36px;background:#fff;border:1px solid #ecf2ee;border-radius:9px;font:14px/1.8 Inter,system-ui,sans-serif;color:#526d5b}
 .booking-page-body .booking-receipt-label{display:inline-block;padding:4px 12px;background:#dceee2;color:#165335;border-radius:9px;font-size:12px}
+.booking-page-body .booking-receipt-label-pending{background:#F5E8D3;color:#734718}
 .booking-page-body .booking-receipt h1{font:600 30px/1.4 Lora,serif;color:#214939;margin:20px 0 14px;outline:none}
 .booking-page-body .booking-receipt dl{display:grid;gap:16px;margin:26px 0}
 .booking-page-body .booking-receipt dt{font-size:12px;color:#718476;font-weight:400}

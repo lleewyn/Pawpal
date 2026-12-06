@@ -454,7 +454,7 @@ async function loadPetDiary(petId, targetSessionId = null) {
         activeSession = currentSession || (allSessions.length > 0 ? allSessions[0] : null);
     }
 
-    renderPetInfoCard(pet, currentSession);
+    renderPetInfoCard(pet, activeSession);
     renderServiceStepper(activeSession, pet);
 
     renderHistorySidebar(allSessions.map(s => ({
@@ -520,7 +520,7 @@ async function syncPetDiaryFromSupabase(pet) {
         }
 
         const checkedIn = apptRows.filter(apt => apt.check_in_time || apt.check_out_time ||
-            ['checked_in', 'in_progress', 'completed'].includes(apt.appointment_status));
+            ['Đã tiếp nhận', 'Đang thực hiện', 'Hoàn thành'].includes(mapAppointmentStatus(apt.appointment_status)));
         const entries = [...(data || [])];
         for (let i = 0; i < checkedIn.length; i += 3) {
             const batches = await Promise.all(checkedIn.slice(i, i + 3).map(async apt => {
@@ -574,6 +574,7 @@ async function syncPetDiaryFromSupabase(pet) {
                 timestamp: log.recorded_at,
                 staff: staffName,
                 recordType: log.record_type,
+                confirmationStatus: log.customer_confirmation_status,
                 hasAttachments: attachments.length > 0,
                 imageUrls: attachments.map(row => mediaById.get(row.id)).filter(Boolean),
                 urgent: log.observed_condition && !['Tốt', 'Bình thường', 'Ổn định'].includes(log.observed_condition)
@@ -709,7 +710,7 @@ function renderServiceStepper(currentSession, pet) {
     const steps = [
         { title: 'Tiếp nhận bé', done: timeline.some(item => item.recordType === 'intake') },
         ...timeline.filter(item => !item.recordType).map(item => ({ title: item.status, done: true })),
-        { title: 'Bàn giao bé', done: timeline.some(item => item.recordType === 'handover') }
+        { title: 'Bàn giao bé', done: timeline.some(item => item.recordType === 'handover' && item.confirmationStatus === 'confirmed') }
     ];
 
     container.innerHTML = `
@@ -884,28 +885,33 @@ function renderTimeline(timeline, activeSession = null) {
     wrapper.innerHTML = showcaseHtml + timelineItemsHtml;
     wrapper.querySelectorAll('.timeline-story-card').forEach((card, index) => {
         const item = sorted[index];
-        const photo = card.querySelector('.story-photo-wrap');
-        if (!photo) return;
-
-        const img = photo.querySelector('img');
+        const photos = [...card.querySelectorAll('.story-photo-wrap')];
+        if (!photos.length) return;
         const unavailable = card.querySelector('.story-photo-unavailable');
-        const sources = item.imageUrls[Symbol.iterator]();
-        const loadNext = () => {
-            photo.classList.add('d-none');
-            const { value, done } = sources.next();
-            if (done) {
-                unavailable.classList.remove('d-none');
-                return;
-            }
-            img.src = value;
-        };
-        img.alt = item.status;
-        img.addEventListener('error', loadNext);
-        img.addEventListener('load', () => photo.classList.remove('d-none'));
-        photo.addEventListener('click', () => {
-            window.openDiaryImageModal(img.currentSrc, `${item.status} — ${formatTimestamp(item.timestamp)}`);
+        let failed = 0;
+        const handover = item.recordType === 'handover';
+        photos.forEach((photo, index) => {
+            const img = photo.querySelector('img');
+            const label = handover ? `Ảnh bàn giao ${index + 1}` : item.status;
+            const sources = (handover ? item.imageUrls.slice(index, index + 1) : item.imageUrls).values();
+            const loadNext = () => {
+                photo.classList.add('d-none');
+                const { value, done } = sources.next();
+                if (done) {
+                    if (++failed === photos.length) unavailable.classList.remove('d-none');
+                    return;
+                }
+                img.src = value;
+            };
+            img.alt = label;
+            photo.setAttribute('aria-label', `Phóng to ${label.toLocaleLowerCase('vi')}`);
+            img.addEventListener('error', loadNext);
+            img.addEventListener('load', () => photo.classList.remove('d-none'));
+            photo.addEventListener('click', () => {
+                window.openDiaryImageModal(img.currentSrc, `${label} — ${formatTimestamp(item.timestamp)}`);
+            });
+            loadNext();
         });
-        loadNext();
     });
 
     // Gắn sự kiện đánh giá sao
@@ -1025,11 +1031,12 @@ function buildTimelineItemHtml(item, itemIndex) {
                 <p class="story-card-desc">${escapeHtml(item.description)}</p>
 
                 <!-- Ảnh chụp hoạt động thực tế (Story Photo) -->
-                ${item.hasAttachments ? `
+                ${item.hasAttachments ? `${Array.from({ length: item.recordType === 'handover' ? Math.max(1, item.imageUrls.length) : 1 }, () => `
                 <button type="button" class="story-photo-wrap d-none" aria-label="Phóng to ảnh nhật ký">
                     <img class="story-photo-img" alt="" />
                     <span class="story-photo-overlay">Phóng to</span>
                 </button>
+                `).join('')}
                 <p class="story-timestamp story-photo-unavailable d-none">Ảnh hiện không xem được.</p>
                 ` : ''}
 
@@ -1241,6 +1248,7 @@ function switchSession(sessionId) {
     }
 
     currentSessionId = session.id;
+    renderPetInfoCard(currentPetObject, session);
     renderServiceStepper(session, currentPetObject);
     renderTimeline(session.timeline, session);
 

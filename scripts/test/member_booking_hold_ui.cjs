@@ -116,7 +116,7 @@ const holdRetry=process.argv.includes('--hold-retry');
  await p.evaluate(()=>{
   const f=fixture;f.state.quote={start_at:new Date(Date.now()+86400000).toISOString(),end_at:new Date(Date.parse(starts)+3600000).toISOString(),quantity:1,unit_price:150000,total:150000,addons:[]};f.state.details={...f.details(),hold_id:'held'};f.renderConfirmation();f.show(4);
  });
- assert.match(await p.locator('#step4').innerText(),/Đặt cọc\s+0 VNĐ/);assert.equal(await p.locator('#confirmBookingBtn').innerText(),future?'Gửi yêu cầu đặt lịch':'Xác nhận đặt lịch');
+ assert.match(await p.locator('#step4').innerText(),/Đặt cọc\s+0 VNĐ/);assert.equal(await p.locator('#confirmBookingBtn').innerText(),'Gửi yêu cầu đặt lịch');
  assert.equal(await p.locator('[data-booking-hold]').isVisible(),true,'countdown remains visible at confirmation');
  if(contact){assert.equal(await p.evaluate(()=>fixture.details().contact_phone),'0911556677');assert.match(await p.locator('#step4').innerText(),/Số điện thoại liên hệ\s+0911556677/);assert.equal(await p.evaluate(()=>fixture.state.profile.phone),'0834562948');}
  if(future){assert.match(await p.locator('#step4').innerText(),/Chờ xác nhận nhân viên/);assert.match(await p.locator('[data-booking-hold]').innerText(),/Giữ yêu cầu/);}

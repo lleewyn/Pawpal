@@ -827,6 +827,33 @@ profiles:{"service-profile":{read:"appointments",render:async(ctx)=>{const {el,d
             }
             const actions=el('div',null,'staff-service-profile-actions');
             actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;';
+            if (row.appointment_status === 'pending' && PawpalAdminAccess.state.user.permissions.includes('work.service.perform')) {
+                const confirm = el('button', 'Xác nhận lịch hẹn', 'admin-btn admin-btn-primary');
+                const feedback = el('p', '', 'workspace-error');
+                confirm.type = 'button';
+                feedback.setAttribute('role', 'alert');
+                actions.append(confirm);
+                confirm.onclick = async () => {
+                    if (confirm.disabled || !ctx.isCurrent()) return;
+                    confirm.disabled = true;
+                    feedback.textContent = '';
+                    try {
+                        const {data, error} = await getSupabaseClient().rpc('update_admin_service_booking', {
+                            p_id: id, p_expected_updated_at: row.updated_at, p_action: 'status', p_value: 'confirmed', p_reason: ''
+                        });
+                        if (error) throw error;
+                        if (data !== id) throw Error('invalid_booking_result');
+                        if (ctx.isCurrent()) ctx.refresh();
+                    } catch (error) {
+                        if (!ctx.isCurrent()) return;
+                        feedback.textContent = error.code === 'PT409'
+                            ? 'Lịch hẹn đã thay đổi. Vui lòng tải lại thông tin.'
+                            : 'Chưa xác nhận được lịch hẹn. Vui lòng thử lại.';
+                        confirm.disabled = false;
+                    }
+                };
+                details.append(feedback);
+            }
             if(PawpalAdminAccess.state.user.permissions.includes('work.complaint.handle')){const complaint=el('button','Tạo khiếu nại','admin-btn admin-btn-secondary');complaint.type='button';complaint.onclick=()=>PawpalStaffComplaintCreate.open({appointmentId:id});actions.append(complaint);}
             if (window.PawpalAdminAccess.state.user.permissions.includes('work.cashier.collect')) {
                 const receipt=el('button','Phiếu ca dịch vụ','admin-btn admin-btn-secondary');receipt.type='button';receipt.onclick=()=>window.PawpalStaffServiceReceipt.open({appointmentId:id});actions.append(receipt);
@@ -1105,10 +1132,18 @@ rowActions:Object.fromEntries(['service_items','care_logs'].map(kind=>[kind,{ena
         });
     };
     const pendingWrites=new Set();
-    async function performBookingWrite(booking,operation) {
+    async function performBookingWrite(booking,operation,{waitForRefresh=true}={}) {
         if(pendingWrites.has(booking.dbId))throw Error('Đang lưu hồ sơ, vui lòng chờ.');
         pendingWrites.add(booking.dbId);
-        try{await operation(window.getSupabaseClient());await refreshBooking(booking);}finally{pendingWrites.delete(booking.dbId);}
+        try {
+            await operation(window.getSupabaseClient());
+        } catch (error) {
+            pendingWrites.delete(booking.dbId);
+            throw error;
+        }
+        const refresh = refreshBooking(booking).finally(() => pendingWrites.delete(booking.dbId));
+        if (waitForRefresh) await refresh;
+        else void refresh.catch(error => console.warn('[PawpalServices] Làm mới hồ sơ sau khi lưu:', error));
     }
     const requestIds=new Map();
     function requestId(key,payload) {
@@ -1142,64 +1177,11 @@ rowActions:Object.fromEntries(['service_items','care_logs'].map(kind=>[kind,{ena
         if(kind==='intake'&&details.customerConfirmed!==true)throw Error('intake_customer_confirmation_required');
         const key=booking.dbId+':'+kind,id=mediaRecordId||requestId(key,details);
         await performBookingWrite(booking,async db=>{
-            let rpcOk = false;
-            try {
-                const {data,error}=await db.rpc('save_admin_service_record',{p_id:id,p_appointment_id:booking.dbId,p_expected_updated_at:booking.updatedAt,p_type:kind,p_details:details});
-                if(error)throw error;
-                if(data!==id)throw Error('Không xác minh được biên bản đã lưu.');
-                rpcOk = true;
-            } catch (error) {
-                if(kind==='intake')throw error;
-            }
-            if (!rpcOk) {
-                try {
-                    const statusVal = kind === 'intake' ? 'dang_thuc_hien' : 'da_hoan_tat';
-                    const targetStaffId = details.staffId || booking.staffId || null;
-                    await db.from('appointment').update({
-                        appointment_status: statusVal,
-                        staff_id: targetStaffId,
-                        check_in_time: new Date().toISOString(),
-                        updated_at: new Date().toISOString()
-                    }).eq('id', booking.dbId);
-                    await db.from('appointment_item').update({
-                        status: statusVal,
-                        staff_id: targetStaffId
-                    }).eq('appointment_id', booking.dbId);
-                    try {
-                        await db.from('appointment_record').insert({
-                            id: id,
-                            appointment_id: booking.dbId,
-                            record_type: kind,
-                            customer_confirmation_status: details.customerConfirmed ? 'confirmed' : 'pending',
-                            condition_note: details.skinCoat ? `Da và lông: ${details.skinCoat}` : null,
-                            note: details.belongingsNote || null
-                        });
-                    } catch (_) {}
-                    rpcOk = true;
-                } catch (_) {}
-            }
-            booking.status = kind === 'intake' ? 'in_progress' : 'completed';
-            if (kind === 'intake') {
-                booking.intakeRecord = {
-                    actualWeight: details.actualWeight,
-                    skinCoat: details.skinCoat,
-                    eyesEars: details.eyesEars,
-                    wounds: details.wounds,
-                    temperament: details.temperament,
-                    recordedAt: new Date().toISOString()
-                };
-            }
-            try {
-                const localBookings = JSON.parse(localStorage.getItem('pawpal_bookings') || '[]');
-                const idx = localBookings.findIndex(b => String(b.id || b._id) === String(booking.id || booking.dbId));
-                if (idx !== -1) {
-                    localBookings[idx].status = booking.status;
-                    if (booking.intakeRecord) localBookings[idx].intakeRecord = booking.intakeRecord;
-                    localStorage.setItem('pawpal_bookings', JSON.stringify(localBookings));
-                }
-            } catch (_) {}
+            const {data,error}=await db.rpc('save_admin_service_record',{p_id:id,p_appointment_id:booking.dbId,p_expected_updated_at:booking.updatedAt,p_type:kind,p_details:details});
+            if(error)throw error;
+            if(data!==id)throw Error('Không xác minh được biên bản đã lưu.');
             requestIds.delete(key);
-        });
+        }, {waitForRefresh: kind !== 'handover'});
     };
     PawpalServices.changeCharge=async function(booking,id,action,details={}) {
         await performBookingWrite(booking,async db=>{

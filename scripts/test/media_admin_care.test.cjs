@@ -15,11 +15,42 @@ test('intake record retry keeps the same identity and assets when post-save refr
  const calls=[];let count=0;const db={rpc:async(name,args)=>{calls.push({name,args});return {data:args.p_id};}};
  const context={crypto,PawpalServices:{},performBookingWrite:async(booking,operation)=>{await operation(db);if(++count===1)throw Error('refresh failed');}};
  vm.createContext(context);vm.runInContext(source.slice(start,end)+source.slice(from,to),context);
- const booking={dbId:'appointment',updatedAt:'version'},record={mediaRecordId:'stable-record',media_asset_ids:['verified-asset'],actualWeight:5};
+ const booking={dbId:'appointment',updatedAt:'version'},record={mediaRecordId:'stable-record',media_asset_ids:['verified-asset'],actualWeight:5,customerConfirmed:true};
  await assert.rejects(()=>context.PawpalServices.saveBookingRecord(booking,'intake',record),/refresh failed/);
  await context.PawpalServices.saveBookingRecord(booking,'intake',record);
  assert.equal(calls[0].args.p_id,'stable-record');assert.equal(calls[1].args.p_id,'stable-record');
  assert.deepEqual(calls[1].args.p_details.media_asset_ids,['verified-asset']);assert.equal('mediaRecordId' in calls[1].args.p_details,false);
+});
+test('handover waits for the write but reports success before the booking refresh finishes', {timeout: 1000}, async () => {
+ const source = fs.readFileSync('my-client/pages/admin/modules/services/services.js', 'utf8');
+ const write = source.slice(source.indexOf('    const pendingWrites='), source.indexOf('    PawpalServices.savePickupNotification='));
+ const save = source.slice(source.indexOf('    PawpalServices.saveBookingRecord='), source.indexOf('    PawpalServices.changeCharge='));
+ const booking = {dbId: 'appointment', updatedAt: 'version'};
+ const record = {mediaRecordId: 'handover', customerConfirmed: true};
+ const rpc = Promise.withResolvers();
+ const refresh = Promise.withResolvers();
+ const refreshStarted = Promise.withResolvers();
+ const warning = Promise.withResolvers();
+ const db = {rpc: () => rpc.promise};
+ const PawpalServices = {};
+ vm.runInNewContext(write + save, {
+  PawpalServices, window: {getSupabaseClient: () => db},
+  refreshBooking: () => { refreshStarted.resolve(); return refresh.promise; },
+  console: {warn: (...args) => warning.resolve(args)}
+ });
+ let saved = false;
+ const saving = PawpalServices.saveBookingRecord(booking, 'handover', record).then(() => { saved = true; });
+ await Promise.resolve();
+ assert.equal(saved, false);
+ rpc.resolve({data: 'handover'});
+ await refreshStarted.promise;
+ await saving;
+ assert.equal(saved, true);
+ await assert.rejects(() => PawpalServices.saveBookingRecord(booking, 'handover', record), /Đang lưu hồ sơ/);
+ refresh.reject(Error('refresh unavailable'));
+ assert.match((await warning.promise)[1].message, /refresh unavailable/);
+ db.rpc = async () => ({error: Error('write rejected')});
+ await assert.rejects(() => PawpalServices.saveBookingRecord(booking, 'handover', record), /write rejected/);
 });
 test('manager care-log retry retains its request ID when save succeeds but refresh fails',async()=>{
  const source=fs.readFileSync('my-client/pages/admin/modules/services/services.js','utf8');

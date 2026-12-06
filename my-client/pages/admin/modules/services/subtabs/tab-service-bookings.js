@@ -559,7 +559,11 @@
         const handoverModal=document.getElementById('modalCompleteBooking');
         if(handoverModal&&!handoverModal.dataset.mediaCloseBound){
             handoverModal.dataset.mediaCloseBound='true';
-            new MutationObserver(()=>{if(!handoverModal.classList.contains('active')){handoverGeneration++;handoverMediaEditor?.close();}}).observe(handoverModal,{attributes:true,attributeFilter:['class']});
+            new MutationObserver(() => {
+                if (handoverModal.classList.contains('active')) return;
+                handoverGeneration++;
+                if (!handoverSaving) handoverMediaEditor?.close();
+            }).observe(handoverModal, {attributes: true, attributeFilter: ['class']});
         }
         const intakeModal=document.getElementById('modalEditIntakeInfo');
         if(intakeModal&&!intakeModal.dataset.mediaCloseBound){
@@ -2273,7 +2277,9 @@
                 }
 
                 if(btnSubmitComplete.disabled) return;
+                const saveLabel = btnSubmitComplete.textContent;
                 btnSubmitComplete.disabled=true;handoverSaving=true;
+                btnSubmitComplete.textContent = 'Đang lưu…';
                 const generation=handoverGeneration,lockedFields=[];
                 try {
                     PawpalServices.assertHandoverReady(booking);
@@ -2290,11 +2296,17 @@
                         mediaRecordId:modal.dataset.mediaRecordId,media_asset_ids:assetIds,
                         qualityAccepted:true,belongingsReturned:true,customerConfirmed,recordedAt:new Date().toISOString(),
                         intakeRecordedAt:booking.intakeRecord.recordedAt,total:booking.total
-                    },{appointment_status:'da_hoan_tat'});
+                    });
                     handoverMediaEditor.saved();
                     PawpalServices.showToast('Đã lưu biên bản bàn giao và hoàn tất ca. Trạng thái thanh toán giữ nguyên.');
                 } catch(err) {PawpalServices.showToast('Không thể hoàn tất ca: '+PawpalServices.errorMessage(err),'danger');return;}
-                finally {btnSubmitComplete.disabled=false;handoverSaving=false;lockedFields.forEach(([input,disabled])=>input.disabled=disabled);}
+                finally {
+                    btnSubmitComplete.disabled = false;
+                    btnSubmitComplete.textContent = saveLabel;
+                    handoverSaving = false;
+                    lockedFields.forEach(([input, disabled]) => input.disabled = disabled);
+                    if (!modal.classList.contains('active')) handoverMediaEditor?.close();
+                }
                 if (modal) modal.classList.remove('active');
             });
         }
