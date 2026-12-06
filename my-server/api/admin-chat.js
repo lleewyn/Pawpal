@@ -199,14 +199,15 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
   stream=require('../scripts/api/chat_public_stream.js').createPublicStream({body:payload},res);
   if(req.method==='POST'&&(payload.action==='feedback'||String(payload.action).startsWith('public_'))&&!(payload.action==='public_send'&&enableSharedPublicRate)&&!allow('public-ip:'+String(req.headers?.['x-real-ip']||req.socket?.remoteAddress||'unknown'),60))return fail(429,'Vui lòng chờ trước khi tiếp tục chat.');
   if(req.method==='POST'&&typeof payload.action==='string'&&payload.action.startsWith('public_')){
-   let releaseTurn;
+   let releaseTurn,sendingToStaff=false;
    const started=Date.now();
    if(publicMetric&&payload.action==='public_send')metric={type:'pawpal_public_chat_turn',status:200,modelCalls:0,modelErrors:0,stateVersion:enableStateV2?2:enableStoredContext?1:0};
-   const publicGenerate=metric?async(...args)=>{
-    metric.modelCalls++;
+   const publicGenerate=async(...args)=>{
+    if(!stream.started)stream.answering();
+    if(metric)metric.modelCalls++;
     try{return await generateReply(...args);}
-    catch(error){metric.modelErrors++;throw error;}
-   }:generateReply;
+    catch(error){if(metric)metric.modelErrors++;throw error;}
+   };
    try{
     const service=serviceClient||createClient(process.env.PAWPAL_ADMIN_SUPABASE_URL,process.env.PAWPAL_ADMIN_SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
     const token=(req.headers?.authorization||'').replace(/^Bearer\s+/i,'');let customer=null,user=null,guest=null;
@@ -258,6 +259,7 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
     if(payload.action!=='public_send')return fail(400,'Thao tác không hợp lệ.');
     const question=typeof payload.question==='string'?payload.question.trim():'';
     const staffMode=['waiting_agent','agent_handling'].includes(c.status);
+    sendingToStaff=staffMode;
     const assets=payload.mediaAssetIds??[];
     if(!Array.isArray(assets)||assets.length>3||assets.some(id=>!uuid(id))||new Set(assets).size!==assets.length)return fail(400,'Tối đa 3 ảnh trong một tin nhắn.');
     if(assets.length&&!await canHandoff())return fail(403,membershipMessage,{code:'MEMBERSHIP_REQUIRED'});
@@ -266,7 +268,7 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
     if(prior.data){if(prior.data.conversation_id!==c.id||prior.data.raw_content!==question||prior.data.sender_account_id!==(user?.id||null)||prior.data.sender_guest_session_id!==(guest?.id||null))return fail(409,'Yêu cầu đã được dùng.');
      const retry=await service.rpc('post_public_chat_message_media',{p_id:payload.requestId,p_conversation:c.id,p_expected_at:c.updated_at,p_auth:user?.id||null,p_guest_hash:user?null:hash,p_raw:question,p_content:question,p_toxic:false,p_level:1,p_reply:null,p_handover:assets.length>0,p_understood:true,p_assets:assets});if(retry.error)throw retry.error;
      if(metric)metric.replayed=true;
-     const flags={replayed:true,...(staffMode&&!enableStateV2?staffUrgentNotice(evaluateToxicAndSentiment(question)):{})};
+     const flags={replayed:true,...(staffMode?{status:c.status}:{}),...(staffMode&&!enableStateV2?staffUrgentNotice(evaluateToxicAndSentiment(question)):{})};
      return stream.enabled?stream.done(flags):res.json({ok:true,...flags});}
     if(['resolved','closed','completed','blocked'].includes(c.status))return fail(409,'Hội thoại đã kết thúc. Hãy tạo đoạn chat mới.');
     const now=Date.now();
@@ -339,9 +341,7 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
      ? ' Khi đã lo xong cho bé, bạn có thể gửi thông tin về sự cố trong mục [Hỗ trợ](/user#support-create) để PawPal kiểm tra.'
      : ' Khi đã lo xong cho bé, bạn có thể báo sự cố qua mục [Liên hệ](/contact) để PawPal kiểm tra.';
     let reply=null,understood=true,offeredServices=null;
-    const waitingReply=c.status==='waiting_agent'&&!assets.length&&evaluation.riskType!=='medical_emergency'&&!evaluation.customerEmergency;
-    if(!staffMode||waitingReply){
-     try{
+    if(c.status==='bot_handling'){
      if(evaluation.customerEmergency){
       reply=urgentCustomerReply;
       if(urgentHealth)reply+=' Nếu bé cũng có dấu hiệu nghiêm trọng, nhờ người bên cạnh liên hệ cơ sở cấp cứu thú y cho bé.';
@@ -351,7 +351,7 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
        ? 'Bạn liên hệ ngay bác sĩ thú y hoặc cơ sở cấp cứu thú y gần nhất và báo những thay đổi mới nhất của bé. Đừng chờ phản hồi trong chat.'
        : urgentPetReply;
       if(membershipRequired)evaluation.shouldHandover=false;
-      else if(!waitingReply)reply+=' PawPal đồng thời chuyển hội thoại sang chờ nhân viên hỗ trợ thông tin về dịch vụ.';
+      else reply+=' PawPal đồng thời chuyển hội thoại sang chờ nhân viên hỗ trợ thông tin về dịch vụ.';
       if(secondarySupport)reply+=supportAfterCare;
      }else if(clarifyHealth){
       reply=await publicRisk.clarifyHealth(question,enableRiskUnderstanding&&!evaluation.isToxic&&!assets.length?publicGenerate:null);
@@ -367,7 +367,7 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
       reply=supportContext
        ? publicContinuity.supportFollowupReply(question,supportContext,!!customer)
        : supportBoundary.supportReply({question,...evaluation,tone,signedIn:!!customer,priorApologized:priorUpsetTurn});
-      if(evaluation.shouldHandover&&!membershipRequired&&!waitingReply)reply+=' Hội thoại đang được chuyển sang chờ CSKH để trao đổi thêm; bạn vẫn cần gửi yêu cầu trong mục Hỗ trợ.';
+      if(evaluation.shouldHandover&&!membershipRequired)reply+=' Hội thoại đang được chuyển sang chờ CSKH để trao đổi thêm; bạn vẫn cần gửi yêu cầu trong mục Hỗ trợ.';
       if(membershipRequired)evaluation.shouldHandover=false;
      }else if(healthConcern){
       const pregnancyQuestion=/\b(?:mang thai|co bau|chua de)\b/.test(guestHelp.fold(question))&&!/\b(?:non|bieng an|bo an|met moi|chay mau|co giat)\b/.test(guestHelp.fold(question));
@@ -382,7 +382,7 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
        ? 'Với bé đang mang thai, việc tắm hoặc chăm sóc spa cần hết sức thận trọng để tránh làm bé căng thẳng hoặc ảnh hưởng đến thai kỳ. Bạn nên hỏi ý kiến bác sĩ thú y trước khi đưa bé đi làm dịch vụ, đồng thời trao đổi trước với nhân viên về giai đoạn thai kỳ và sức khỏe hiện tại của bé để tiệm đánh giá khả năng tiếp nhận an toàn nhé.'
        : acknowledgment+' Bạn nên liên hệ bác sĩ thú y để được hướng dẫn. Khi gọi, hãy nói rõ các biểu hiện bắt đầu lúc nào và lần cuối bé ăn hoặc uống.\n\nNếu bé khó thở, khó đánh thức hoặc không đứng dậy được, hãy đưa bé đến cơ sở cấp cứu thú y ngay.';
       if(secondarySupport||/sau khi tắm|sau buổi tắm/iu.test(question))reply+=supportAfterCare;
-      if(evaluation.shouldHandover&&!membershipRequired&&!waitingReply)reply+=' PawPal đã chuyển hội thoại sang chờ nhân viên hỗ trợ thông tin về dịch vụ.';
+      if(evaluation.shouldHandover&&!membershipRequired)reply+=' PawPal đã chuyển hội thoại sang chờ nhân viên hỗ trợ thông tin về dịch vụ.';
       if(membershipRequired)evaluation.shouldHandover=false;
      }else if(priorUpsetTurn&&(evaluation.isHighlyUpset||evaluation.isImplicitlyUpset||evaluation.isDisappointed||evaluation.isImpatient||(['concern','frustration','next_step'].includes(followupKind)&&!publicContinuity.topicFor(question,evaluation)))&&!requestedStaff&&!evaluation.isToxic&&evaluation.riskType==='none'){
       if(await canHandoff()){
@@ -405,8 +405,7 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
       reply='PawPal xin lỗi vì để bạn phải chờ lâu. Bạn cho PawPal biết bạn đang cần hỗ trợ về đơn hàng, lịch hẹn hay dịch vụ nào để mình kiểm tra ngay nhé?';
       understood=false;
      }else if(evaluation.shouldHandover){
-      reply=waitingReply?'Cuộc trò chuyện vẫn đang chờ nhân viên. Nhân viên sẽ xem các tin nhắn bạn đã gửi khi tiếp nhận.':
-       'PawPal đã đưa cuộc trò chuyện vào hàng đợi hỗ trợ. Nhân viên sẽ xem các tin nhắn bạn đã gửi khi tiếp nhận.';
+      reply='PawPal đã đưa cuộc trò chuyện vào hàng đợi hỗ trợ. Nhân viên sẽ xem các tin nhắn bạn đã gửi khi tiếp nhận.';
       if(assets.length)reply='PawPal đã nhận ảnh và chuyển hội thoại sang chờ nhân viên xem. Trợ lý tự động chưa phân tích nội dung ảnh.';
       if(membershipRequired){
        if(evaluation.isToxic&&!requestedStaff&&evaluation.riskType==='none'){
@@ -602,11 +601,6 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
      reply=reply.replace(/\s*\((?:Nguồn|Source)\s*:[^)]*\bchatbot_knowledge_faq\b[^)]*\)/giu,'');
      reply=reply.replace(/\b(?:public\.)?chatbot_knowledge_faq\b/gi,'kho thông tin PawPal');
      reply=guestHelp.friendly(reply);
-     }catch(error){
-      if(!waitingReply)throw error;
-      reply='Tin nhắn đã được lưu trong cuộc trò chuyện. Bạn có thể gửi thêm thông tin để nhân viên xem khi tiếp nhận.';
-      understood=false;
-     }
     }
     const urgentCare=staffMode?staffUrgentNotice(evaluation).urgentCare:null;
     const postTurn=enableStateV2?'post_public_chat_message_v2':enableStoredContext?'post_public_chat_message_with_context':'post_public_chat_message_media';
@@ -615,11 +609,8 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
      p_safety:urgentCare==='person'?'person':urgentCare===true?'pet':null
     }:enableStoredContext?{p_state:publicContext.storageProjection(conversationState)}:{};
     const sendArgs={p_id:payload.requestId,p_conversation:c.id,p_expected_at:c.updated_at,p_auth:user?.id||null,p_guest_hash:user?null:hash,p_raw:question,p_content:evaluation.maskedText||question,p_toxic:evaluation.isToxic,p_level:evaluation.detectedLevel,p_reply:reply,p_handover:evaluation.shouldHandover,p_understood:understood,p_assets:assets};
-    const saveTurn=async(withWaitingReply,includeReply=true)=>{
-     const args=includeReply?sendArgs:{...sendArgs,p_reply:null};
-     const save=()=>withWaitingReply
-      ?service.rpc('post_public_chat_waiting_reply',{...args,p_state:stateArgs.p_state??null,p_state_version:enableStateV2?2:enableStoredContext?1:0})
-      :service.rpc(postTurn,{...args,...stateArgs});
+    const saveTurn=async()=>{
+     const save=()=>service.rpc(postTurn,{...sendArgs,...stateArgs});
      const result=await save();
      if(persistentState&&result.error?.code==='22023'&&['invalid_chat_state_v2','invalid_chat_issue_v2'].includes(result.error.message)){
       const compatible=publicState.beforeNumberedIssues(stateArgs.p_state);
@@ -631,18 +622,20 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
      }
      return result;
     };
-    let result=await saveTurn(waitingReply);
-    const waitingReplyUnavailable=waitingReply&&result.error?.code==='PGRST202';
-    if(waitingReplyUnavailable){
-     result=await saveTurn(false,false);
-     reply=null;
-    }
+    const result=await saveTurn();
     if(result.error)throw result.error;
     releaseTurn=null;
     if(metric)Object.assign(metric,{understood,handoffRequested:!staffMode&&evaluation.shouldHandover,safety:Boolean(urgentCare||urgentHealth||evaluation.customerEmergency)});
-    const flags={...(urgentCare&&!enableStateV2?{urgentCare}:{}),...(waitingReplyUnavailable?{waitingReplyUnavailable:true}:{})};
-    if(stream.enabled){if(!stream.started&&reply)stream.delta(reply);return stream.done(flags);}return res.json({ok:true,...flags});
-   }catch(error){if(error.code==='PGRST202')return fail(503,'Hệ thống chat chưa sẵn sàng. Nội dung vẫn được giữ; bạn có thể dùng kênh liên hệ trên trang hoặc thử lại sau khi hệ thống được cập nhật.',{retryable:false});return fail(error.code==='42501'?403:error.code==='22023'?400:error.code==='PT429'?429:error.code==='57014'?504:error.code==='54000'?422:error.code==='PT409'?409:503,error.message==='public_chat_part_changed'?'Tin nhắn đã thay đổi. Hãy tải lại hội thoại để đọc tiếp.':'PawPal chưa trả lời được lúc này. Bạn thử gửi lại nhé, hoặc chọn Gặp chuyên viên để được hỗ trợ.');}
+    const flags={...(urgentCare&&!enableStateV2?{urgentCare}:{}),...(staffMode?{status:c.status}:{})};
+    if(stream.enabled){if(reply)stream.delta(reply);return stream.done(flags);}return res.json({ok:true,...flags});
+   }catch(error){
+    if(error.code==='PGRST202')return fail(503,'Hệ thống chat chưa sẵn sàng. Nội dung vẫn được giữ; bạn có thể dùng kênh liên hệ trên trang hoặc thử lại sau khi hệ thống được cập nhật.',{retryable:false});
+    const status=error.code==='42501'?403:error.code==='22023'?400:error.code==='PT429'?429:error.code==='57014'?504:error.code==='54000'?422:error.code==='PT409'?409:503;
+    const message=error.message==='public_chat_part_changed'?'Tin nhắn đã thay đổi. Hãy tải lại hội thoại để đọc tiếp.':
+     sendingToStaff?'Chưa xác nhận gửi tin nhắn. Nội dung vẫn được giữ.':
+     'PawPal chưa trả lời được lúc này. Bạn thử gửi lại nhé, hoặc chọn Gặp chuyên viên để được hỗ trợ.';
+    return fail(status,message);
+   }
    finally{
     if(releaseTurn)try{await releaseTurn();}catch{/* The short lease expires automatically. */}
     if(metric)try{publicMetric({...metric,durationMs:Date.now()-started});}catch{/* Metrics cannot change the chat response. */}

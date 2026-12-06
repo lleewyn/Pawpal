@@ -50,12 +50,19 @@
         requestAnimationFrame(()=>{if(window.PawpalAdminAccess?.isStaff())group.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});});
     }
     window.addEventListener('resize',()=>{if(window.PawpalAdminAccess?.isStaff())requestAnimationFrame(()=>document.querySelector('#headerSubtabsGroup .active')?.scrollIntoView({block:'nearest',inline:'nearest'}));});
-    window.addEventListener('pawpal:workspace-invalidated',async()=>{
+    window.addEventListener('pawpal:workspace-invalidated',async event=>{
         if(!window.PawpalAdminAccess?.isStaff())return;
         if(document.getElementById('staffCopilotWorkspace'))return;
         const turn=revision,tab=currentTab(currentModule),params=new URLSearchParams(location.hash.split('?')[1]||''),id=params.get('id');
         const scoped={'service-profile':'appointments','complaint-profile':'complaints',conversations:'conversations'}[tab[2]];
-        if(scoped&&id){try{const rows=await read(scoped,{id});if(turn!==revision)return;if(!rows.length){PawpalAdminAccess.closeWorkForms();await mount(currentModule,document.querySelector('.admin-preview-content'));return;}}catch{if(turn!==revision)return;PawpalAdminAccess.closeWorkForms();document.querySelector('.admin-preview-content')?.replaceChildren(el('p','Không thể xác minh phạm vi công việc. Vui lòng tải lại.','workspace-error'));return;}}
+        if(scoped&&id){try{const rows=await read(scoped,{id});if(turn!==revision)return;if(!rows.length){PawpalAdminAccess.closeWorkForms();await mount(currentModule,document.querySelector('.admin-preview-content'));return;}
+            if(scoped==='conversations'&&(!event.detail?.domains||event.detail.domains.includes('chat'))){
+                const update=new CustomEvent('pawpal:staff-chat-updated',{cancelable:true,detail:rows[0]});
+                if(!window.dispatchEvent(update))return;
+                await mount(currentModule,document.querySelector('.admin-preview-content'));
+                return;
+            }
+        }catch{if(turn!==revision)return;PawpalAdminAccess.closeWorkForms();document.querySelector('.admin-preview-content')?.replaceChildren(el('p','Không thể xác minh phạm vi công việc. Vui lòng tải lại.','workspace-error'));return;}}
         if(turn!==revision)return;
         const editing=[...document.querySelectorAll('.staff-workspace textarea')].some(node=>node.value.trim())||document.querySelector('.admin-modal-overlay.active');
         if(editing){const label=document.getElementById('headerSyncStatus');if(label)label.textContent='Có cập nhật';return;}

@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
 const {createHandler}=require('../../api/admin-chat.js');
-async function invoke({faq=[],recent=[],recentQuestions,age=0,incomplete=false,error,other=false,guest=false,mediaAssetIds=[],profanity=[],publicAdvice,enableIntentUnderstanding,status='ai_handling',missingWaitingRpc=false,modelResult,createMemberCaller,question='Quy định chương trình chưa phân loại'}={}){
+async function invoke({faq=[],recent=[],recentQuestions,age=0,incomplete=false,error,other=false,guest=false,mediaAssetIds=[],profanity=[],publicAdvice,enableIntentUnderstanding,enableStateV2=false,status='bot_handling',modelResult,createMemberCaller,question='Quy định chương trình chưa phân loại'}={}){
  const id=randomUUID(),calls=[],models=[],saved=[];
  const updatedAt=recentQuestions?new Date(Date.now()-age).toISOString():'2026-10-30T00:00:00Z';
  const service={auth:{getUser:async()=>({data:{user:{id:'auth'}}})},from(table){const q={select:()=>q,eq:()=>q,is:()=>q,gt:()=>q,maybeSingle:async()=>({data:table==='guest_session'?{id:'guest'}:table==='customer'?{id:'owner'}:table==='chat_conversation'?{id,customer_id:guest?null:other?'someone-else':'owner',guest_session_id:guest?'guest':null,status:'ai_handling',updated_at:updatedAt}:null})};return q;},rpc:async(name,args)=>{calls.push({name,args});if(name==='read_public_chat_rules'||name==='read_public_guest_seed')return {data:{profanity,sentiment:[],recent_questions:name==='read_public_guest_seed'?recentQuestions:undefined}};if(name==='public_chat_membership')return {data:!guest};if(name==='search_public_chat_context')return error?{error}:{data:{faq,recent,incomplete}};if(name==='post_public_chat_message_media'){saved.push(args);return {data:{}};}assert.fail(name);}};
@@ -19,9 +19,9 @@ async function invoke({faq=[],recent=[],recentQuestions,age=0,incomplete=false,e
   return query;
  };
  service.rpc=async(name,args)=>{
-  if(name==='post_public_chat_waiting_reply'){
+  if(name==='read_public_chat_seed_v2')return {data:{profanity,sentiment:[],recent_questions:[]}};
+  if(name==='post_public_chat_message_v2'){
    calls.push({name,args});
-   if(missingWaitingRpc)return {error:{code:'PGRST202'}};
    saved.push(args);
    return {data:{}};
   }
@@ -29,7 +29,7 @@ async function invoke({faq=[],recent=[],recentQuestions,age=0,incomplete=false,e
   calls.push({name,args});
   return {data:publicAdvice};
  };
- const handler=createHandler({serviceClient:service,enableIntentUnderstanding,createMemberCaller,generateReply:async(...args)=>{models.push(args);return JSON.stringify(modelResult||{reply:'Thông tin đã xác nhận.',understood:true});}}),res={statusCode:200,setHeader(){},status(n){this.statusCode=n;return this;},json(data){this.data=data;return this;}};
+ const handler=createHandler({serviceClient:service,enableIntentUnderstanding,enableStateV2,createMemberCaller,generateReply:async(...args)=>{models.push(args);return JSON.stringify(modelResult||{reply:'Thông tin đã xác nhận.',understood:true});}}),res={statusCode:200,setHeader(){},status(n){this.statusCode=n;return this;},json(data){this.data=data;return this;}};
  await handler({method:'POST',headers:{...(!guest?{authorization:'Bearer local'}:{}),'x-real-ip':randomUUID()},body:{action:'public_send',conversationId:id,requestId:randomUUID(),sessionToken:guest?'g'.repeat(32):undefined,question,mediaAssetIds}},res);
  return {res,calls,models,saved,id};
 }
@@ -40,31 +40,34 @@ test('eligible members send images to staff without invoking the text model; gue
  const guest=await invoke({guest:true,mediaAssetIds:ids,question});
  assert.equal(guest.res.statusCode,403);assert.equal(guest.res.data.code,'MEMBERSHIP_REQUIRED');assert.equal(guest.models.length,0);assert.equal(guest.saved.length,0);
 });
-test('a member can continue getting help while queued but the bot stays quiet with an active agent',async()=>{
- const question='hôm nay tôi có trải nghiệm không tốt ở tiệm';
- const queued=await invoke({status:'waiting_agent',question});
- assert.equal(queued.res.statusCode,200);
- assert.match(queued.saved[0].p_reply,/rất tiếc vì trải nghiệm của bạn chưa tốt/);
- assert.match(queued.saved[0].p_reply,/\[Hỗ trợ\].*lịch hẹn.*mô tả sự việc/);
- assert.equal(queued.calls.at(-1).name,'post_public_chat_waiting_reply');
- assert.equal(queued.models.length,0);
- const active=await invoke({status:'agent_handling',question});
- assert.equal(active.res.statusCode,200);
- assert.equal(active.saved[0].p_reply,null);
- assert.equal(active.calls.at(-1).name,'post_public_chat_message_media');
- assert.equal(active.models.length,0);
+test('WAIT-02 and WAIT-06 persist ordinary text silently in both staff modes',async()=>{
+ for(const status of ['waiting_agent','agent_handling']){
+  for(const enableStateV2 of [false,true]){
+   const question='hôm nay tôi có trải nghiệm không tốt ở tiệm';
+   const result=await invoke({status,enableStateV2,enableIntentUnderstanding:true,question});
+   assert.equal(result.res.statusCode,200);
+   assert.equal(result.res.data.status,status);
+   assert.equal(result.saved[0].p_content,question);
+   assert.equal(result.saved[0].p_reply,null);
+   assert.equal(result.calls.at(-1).name,enableStateV2?'post_public_chat_message_v2':'post_public_chat_message_media');
+   assert.equal(result.models.length,0);
+  }
+ }
 });
-test('a queued message still saves if the FAQ or migration is unavailable',async()=>{
- const unavailable=await invoke({status:'waiting_agent',error:new Error('FAQ unavailable')});
- assert.equal(unavailable.res.statusCode,200);
- assert.match(unavailable.saved[0].p_reply,/nhân viên xem khi tiếp nhận/);
- assert.equal(unavailable.saved[0].p_understood,false);
- const oldSchema=await invoke({status:'waiting_agent',missingWaitingRpc:true,question:'hôm nay tôi có trải nghiệm không tốt ở tiệm'});
- assert.equal(oldSchema.res.statusCode,200);
- assert.equal(oldSchema.res.data.waitingReplyUnavailable,true);
- assert.equal(oldSchema.saved[0].p_reply,null);
- assert.equal(oldSchema.saved.length,1);
- assert.equal(oldSchema.calls.at(-1).name,'post_public_chat_message_media');
+test('WAIT-04 and WAIT-10 preserve attachments and the separate safety path',async()=>{
+ const mediaAssetIds=[randomUUID()];
+ const media=await invoke({status:'waiting_agent',enableStateV2:true,question:'[Hình ảnh]',mediaAssetIds});
+ assert.equal(media.res.statusCode,200);
+ assert.deepEqual(media.saved[0].p_assets,mediaAssetIds);
+ assert.equal(media.saved[0].p_reply,null);
+ const warning=await invoke({status:'waiting_agent',enableStateV2:true,question:'Bé đang khó thở.'});
+ assert.equal(warning.res.statusCode,200);
+ assert.equal(warning.saved[0].p_safety,'pet');
+ assert.equal(warning.saved[0].p_reply,null);
+ assert.equal(warning.models.length,0);
+ const closed=await invoke({status:'resolved',question:'Tôi còn thắc mắc.'});
+ assert.equal(closed.res.statusCode,409);
+ assert.equal(closed.saved.length,0);
 });
 test('urgent pet questions prioritize veterinary care for both guests and members',async()=>{
  for(const guest of [false,true])for(const question of [
@@ -119,10 +122,19 @@ test('public booking changes give rescheduling guidance without looking up cance
 });
 test('public returns questions use the approved FAQ without relying on Gemini',async()=>{
  const faqQuestion='Tôi muốn đổi trả hàng thì làm thế nào?';
- const result=await invoke({guest:true,question:'Điều kiện áp dụng cho đổi trả đồ chơi là gì vậy shop?',
-  faq:[{question:faqQuestion,answer:'Bạn liên hệ cửa hàng để kiểm tra điều kiện đổi trả.',complete:true}]});
+ for(const question of ['Điều kiện áp dụng cho đổi trả đồ chơi là gì vậy shop?','Hàng còn nguyên tem thì mình gửi trả có được không?']){
+  const result=await invoke({guest:true,question,
+   faq:[{question:faqQuestion,answer:'Bạn liên hệ cửa hàng để kiểm tra điều kiện đổi trả.',complete:true}]});
+  assert.equal(result.res.statusCode,200);
+  assert.equal(result.calls.find(call=>call.name==='search_public_chat_context').args.p_question,faqQuestion);
+  assert.match(result.saved[0].p_reply,/kiểm tra điều kiện đổi trả/);
+  assert.equal(result.models.length,0);
+ }
+});
+test('an ambiguous description of breathing effort still gets a specific safety question without Gemini',async()=>{
+ const result=await invoke({guest:true,question:'Mình không biết bé có phải gắng sức mới hít vào được không.'});
  assert.equal(result.res.statusCode,200);
- assert.match(result.saved[0].p_reply,/kiểm tra điều kiện đổi trả/);
+ assert.match(result.saved[0].p_reply,/gắng sức để thở ngay lúc này.*Nếu có, hãy liên hệ ngay bác sĩ thú y/);
  assert.equal(result.models.length,0);
 });
 test('two public questions joined by rồi use both of their approved sources',async()=>{

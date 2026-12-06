@@ -1,7 +1,7 @@
 // Offline transport only. Tests actual widget incremental rendering and failure recovery.
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const {chromium}=require('D:/Aboutme/Pawpal-infra/browser-check/node_modules/playwright');
-(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
+const {chromium}=require(process.env.PAWPAL_PLAYWRIGHT_MODULE||'playwright');
+(async()=>{const browser=await chromium.launch({channel:process.env.PAWPAL_BROWSER_CHANNEL||'chrome',headless:true});try{
  const p=await browser.newPage();await p.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<body></body>'}));await p.goto('http://localhost:4000/');await p.setContent(fs.readFileSync('my-client/components/fab/fab.html','utf8'));
  await p.evaluate(()=>{
   window.setInterval=()=>1;window.saved=[];window.mode='stream';window.sends=[];

@@ -24,14 +24,16 @@
   nhật phiên mới. Kiểm thử Chrome xác nhận hội thoại cũ vẫn chờ nhân
   viên, hội thoại mới dùng mã riêng và ở chế độ hỗ trợ tự động sau khi
   tải lại. [Ảnh kiểm thử](artifacts/chatbot-waiting-reply/04-chat-moi-doc-lap.png).
-- **Trả lời trong lúc chờ nhân viên.** Trợ lý tiếp tục hỗ trợ khách đang
-  trong hàng chờ, gồm câu phản ánh “hôm nay tôi có trải nghiệm không tốt
-  ở tiệm”. Tin nhắn và câu trả lời được lưu cùng giao dịch. Khi nhân viên
-  tiếp nhận, câu trả lời tự động dừng. Đã kiểm tra tải lại trên Chrome,
-  gửi lại cùng mã, quyền truy cập và rollback trên PostgreSQL nhúng.
-  Triển khai migration 304 trước khi đưa bản sửa lên môi trường vận hành.
-  [Ảnh kiểm thử](artifacts/chatbot-waiting-reply/03-tra-loi-trong-hang-cho.png) ·
-  [Migration 304](my-server/scripts/database/v1/304_public_chat_waiting_reply.sql).
+- **Gửi tin trong lúc chờ nhân viên.** PawPal chỉ tự trả lời câu hỏi thông
+  thường trong `bot_handling`. Khi đang chờ hoặc đã có nhân viên hỗ trợ,
+  hệ thống lưu tin nhắn và ảnh vào cùng hội thoại, cập nhật hàng chờ và
+  hiển thị xác nhận gửi trên giao diện. Cảnh báo cấp cứu tiếp tục xuất
+  hiện trong lịch sử. Nếu đã lưu nhưng lỗi tải lịch sử, khách có thể tải
+  lại mà không gửi thêm tin. Migration 304 được giữ để tương thích lịch
+  sử. Migration 308 mở tín hiệu hàng chờ cho nhân viên có quyền.
+  [Ảnh gửi khi đang chờ](artifacts/chatbot-staff-handoff/03-xac-nhan-gui-trong-hang-cho.png) ·
+  [Ảnh lỗi tải lịch sử](artifacts/chatbot-staff-handoff/06-da-gui-khi-loi-tai-lich-su.png) ·
+  [Migration 308](my-server/scripts/database/v1/308_chat_waiting_queue_signals.sql).
 - **Nhận diện ý định.** Đã mở rộng các luồng tra giờ mở cửa, địa chỉ,
   ưu đãi, giao hàng, đổi trả và hướng dẫn đổi hoặc hủy lịch. Chatbot
   có thể trả lời hai yêu cầu công khai rõ ràng hoặc hai yêu cầu tra

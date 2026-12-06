@@ -101,6 +101,25 @@ test('configured sentiment matches complete normalized phrases and ignores clear
     assert.equal(evaluate('Tôi không nói shop quấy rối ai', [], rules).shouldHandover, false);
 });
 
+test('breathing effort paraphrases require current, uncertain evidence about the current pet',()=>{
+    const {needsHealthClarification,parseRiskCandidate}=require('../../my-server/scripts/api/chat_public_risk.js');
+    const question='Mình không biết bé có phải gắng sức mới hít vào được không.';
+    const candidate=JSON.stringify({family:'breathing',time:'current',subject:'pet',polarity:'uncertain',evidence:'gắng sức mới hít vào'});
+    assert.equal(needsHealthClarification(evaluate(question)),true);
+    assert.ok(parseRiskCandidate(candidate,question));
+    for(const text of [
+        'Bé từng gắng sức mới hít vào được.',
+        'Hôm kia bé gắng sức mới hít vào được.',
+        'Nếu bé gắng sức mới hít vào được thì sao?',
+        'Mèo nhà hàng xóm gắng sức mới hít vào được.',
+        'Bé không cần gắng sức mới hít vào được.',
+        'Bé phải gắng sức mới hít vào được hôm kia.'
+    ]){
+        assert.equal(needsHealthClarification(evaluate(text)),false,text);
+        assert.equal(parseRiskCandidate(candidate,text),null,text);
+    }
+});
+
 test('an indirect uncertain symptom uses bounded clarification while an independent present alert bypasses AI', async () => {
     const { clarifyHealth, needsHealthClarification, parseRiskCandidate } = require('../../my-server/scripts/api/chat_public_risk.js');
     const question = 'Mình không rõ bé có phải gắng sức để hít vào không. Email linh@example.test';
@@ -117,7 +136,8 @@ test('an indirect uncertain symptom uses bounded clarification while an independ
     assert.equal(parseRiskCandidate(JSON.stringify({...candidate, evidence:'bé co giật'}), question), null);
     assert.equal(parseRiskCandidate(JSON.stringify({...candidate, family:'bleeding'}), question), null);
     assert.equal(parseRiskCandidate(JSON.stringify({...candidate, action:'handoff'}), question), null);
-    assert.match(await clarifyHealth(question, async () => { throw Error('provider'); }), /liên hệ ngay.*thú y/);
+    const offlineReply=await clarifyHealth(question, async () => { throw Error('provider'); });
+    assert.match(offlineReply, /gắng sức để thở.*liên hệ ngay.*thú y/);
     for (const text of ['Bé không khó thở, nhưng đang thở gấp', 'Bé thở không ra hơi', 'Không cần chuyển nhân viên, chỉ hỏi giá']) {
         assert.equal(needsHealthClarification(evaluate(text)), false, text);
     }

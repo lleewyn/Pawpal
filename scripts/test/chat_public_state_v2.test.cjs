@@ -123,6 +123,16 @@ test('returns policy evidence distinguishes applying terms from declining the to
     assert.equal(plan('Không hỏi đổi trả đồ chơi. Mình hỏi đổi trả vòng cổ.', 'đổi trả vòng cổ')?.routes[0].topic, 'returns');
 });
 
+test('returns evidence recognizes gửi trả without matching a reply or payment',()=>{
+    const plan=(question,evidence)=>planFromModel(JSON.stringify({
+        service:'unknown',intents:[{name:'returns_policy',evidence}]
+    }),question);
+    assert.equal(plan('Hàng còn nguyên tem thì mình gửi trả có được không?','gửi trả có được không')?.routes[0].topic,'returns');
+    assert.equal(plan('PawPal gửi trả lời qua đâu?','gửi trả lời qua đâu'),null);
+    assert.equal(plan('PawPal gửi trả tiền qua đâu?','gửi trả tiền qua đâu'),null);
+    assert.equal(plan('Mình không muốn gửi trả hàng nữa.','gửi trả hàng'),null);
+});
+
 test('only two independent read-only member requests are combined', () => {
     const routes=member.splitReads('Xem đơn hàng của tôi và lịch hẹn ngày mai');
     assert.deepEqual(routes.map(route=>route.request.kind),['orders','appointments']);

@@ -8,6 +8,7 @@ on:
       - 'my-server/**'
       - 'my-client/components/fab/**'
       - 'my-client/pages/admin/modules/chatbot/**'
+      - 'my-client/pages/admin/admin.js'
       - 'my-client/pages/admin/admin-components.css'
       - 'scripts/test/admin_fixed_roles_api.test.cjs'
       - 'scripts/test/chat*'
@@ -20,6 +21,7 @@ on:
       - 'my-server/**'
       - 'my-client/components/fab/**'
       - 'my-client/pages/admin/modules/chatbot/**'
+      - 'my-client/pages/admin/admin.js'
       - 'my-client/pages/admin/admin-components.css'
       - 'scripts/test/admin_fixed_roles_api.test.cjs'
       - 'scripts/test/chat*'
@@ -57,6 +59,7 @@ jobs:
       - run: npm install --no-save --package-lock=false @electric-sql/pglite@0.6.1
       - run: npm run test:chat:state-sql
       - run: node scripts/test/chat_staff_read_permissions_sql.cjs
+      - run: node scripts/test/chat_staff_handoff_signal_sql.cjs
       - run: npm install --prefix "$RUNNER_TEMP/pawpal-chat-db" --no-audit --no-fund embedded-postgres@17.12.0-beta.19
       - run: PAWPAL_PG_MODULE_ROOT="$RUNNER_TEMP/pawpal-chat-db" npm run test:chat:concurrent
   admin-staff:
@@ -91,6 +94,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:chat:browser
       - run: npm run test:chat:browser -- --state-v2
+      - run: node scripts/test/chat_public_immediate_send_ui.cjs
+      - run: node scripts/test/chat_public_stream_ui.cjs
       - run: node scripts/test/chat_admin_staff_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()

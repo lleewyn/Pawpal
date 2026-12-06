@@ -5,13 +5,15 @@ const fold = text => String(text || '').normalize('NFD').toLowerCase()
 
 const criticalSymptoms = 'khong (?:the )?tho(?: duoc| noi|(?=$))|ngung tho|kho tho|tho (?:doc|gap|khong duoc|khong ra hoi)|tim tai|co giat|bat tinh|hap hoi|chay mau|ngo doc|kho danh thuc|lay mai khong tinh|khong (?:the )?(?:dung(?: day)?|day) (?:duoc|noi)|khong the dung day|tai nan|gay chan|nuot di vat|so cuu|cap cuu';
 const careSymptoms = 'mang thai|co bau|chua de|sinh con|met moi|bieng an|bo an|chua chiu an|ue oai|nam li bi|ngu nhieu|so hai|run ray|bi dau|non|tieu chay';
-const indirectBreathing = 'gang suc (?:de )?(?:tho|hit(?: vao)?)|hit (?:vao|tho) rat kho|ha mieng de tho';
+const indirectBreathing = 'gang suc (?:de |moi )?(?:tho|hit(?: vao)?)|hit (?:vao|tho) rat kho|ha mieng de tho';
 const ambiguousSymptoms = new RegExp('\\b(?:' + indirectBreathing + ')\\b', 'g');
 const symptoms = new RegExp(`\\b(?:(?<critical>${criticalSymptoms})|(?<care>${careSymptoms}))\\b`, 'g');
 const condition = /\b(?:neu|gia su|vi du|phong khi|lo lang rang|so rang|lo (?:mai mot|mai nay|sau nay))\b/;
 const present = /\b(?:dang|hien tai|bay gio|luc nay|gio lai|vua moi)\b/;
 const presentAnchor = /\b(?:hien tai|bay gio|luc nay|gio lai|vua moi|hom nay)\b/g;
-const pastAnchor = /\b(?:tung|hom qua|toi qua|truoc day|luc truoc|tuan truoc|thang truoc)\b/g;
+const pastTime = 'hom qua|hom kia|toi qua|bua truoc|truoc day|luc truoc|tuan truoc|thang truoc';
+const pastAnchor = new RegExp(`\\b(?:tung|${pastTime})\\b`, 'g');
+const pastAfter = new RegExp(`^\\s+(?:duoc )?(?:vao )?(?:${pastTime})\\b`);
 const negated = /\b(?:(?:khong|ko|chua|dung|khoi)(?:\s+(?:he|bi|con|co|phai|thay|nhan thay|dau hieu|bieu hien|trieu chung|hien tuong|noi|bao|shop|muon|can|de|be)){0,7}|het)\s*$/;
 
 function clauses(text) {
@@ -53,7 +55,7 @@ function classifyHealth(text, rawText = text) {
             const lastPast = [...before.matchAll(pastAnchor)].at(-1)?.index ?? -1;
             const lastPresent = [...before.matchAll(presentAnchor)].at(-1)?.index ?? -1;
             const past = lastPast > lastPresent || lastPresent < 0 &&
-                /^\s+(?:vao )?(?:hom qua|toi qua|tuan truoc|luc truoc|thang truoc)\b/.test(after);
+                pastAfter.test(after);
             const customerSpeaking=/^(?:(?:hien tai|bay gio|luc nay) )?(?:toi|minh|em)(?: (?:dang|bi|vua|rat|van|tung|cam thay|khong|ko|chua))*\s*$/.test(before);
             const subject = customerSpeaking ? 'customer' : /\b(?:nha hang xom|thu cung cua nguoi khac|nha ban (?:minh|toi|em|ay))\b/.test(before) ? 'other_pet' :
                 /\b(?:bai viet|vi du|tai lieu|tren mang)\b/.test(before) ? 'quoted_other' : 'current_pet';

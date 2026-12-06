@@ -132,12 +132,62 @@ async function matrixCase(page){
     await page.screenshot({path:path.join(output,'04-admin-ky-vong-kiem-thu.png'),animations:'disabled'});
 }
 
+async function staffTranscriptCase(page){
+    const conversation=randomUUID(), initial=randomUUID(), incoming=randomUUID(), asset=randomUUID();
+    await page.route('**/scripts/shared/chat-media.mjs',async route=>route.fulfill({contentType:'text/javascript',
+        body:await readFile('my-client/scripts/shared/chat-media.mjs','utf8')}));
+    await page.route('**/api/chat-media?*',route=>route.fulfill({contentType:'image/png',
+        body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAQklEQVR4nGMwbwzHiq68voMVkaqeYdSCUQuGgAXUMgiX+lELRi0YChZQyyBc6kctGLVgKFhALYNwqR+1YNSCIWABAJahVGp6x1DSAAAAAElFTkSuQmCC','base64')}));
+    await page.evaluate(({conversation,initial,incoming,asset})=>{
+        window.PawpalAdminAccess={state:{user:{permissions:['work.chat.handle']}},isAdmin:()=>false,isStaff:()=>true};
+        window.PawpalAdmin={renderBlockSkeleton:(node,message)=>{node.textContent=message;}};
+        window.PawpalAdminViews={helpers:{date:String,money:String,status:String},register:(_name,config)=>{window.workChat=config;}};
+        window.row={id:conversation,status:'agent_handling',updated_at:'v1'};
+        window.staffMessages=[{id:initial,content:'Nội dung khách gửi trước',sender_type:'customer'}];
+        window.getSupabaseClient=()=>({auth:{getSession:async()=>({data:{session:{access_token:'fixture'}}})},
+            rpc:async(name,args)=>{
+                if(name==='list_own_chat_media')return {data:args.p_messages.includes(incoming)?[{message_id:incoming,asset_id:asset}]:[]};
+                if(name==='act_admin_chat'){
+                    window.staffSend=args;
+                    return {data:args.p_request_id};
+                }
+                throw Error(name);
+            }});
+    },{conversation,initial,incoming,asset});
+    await page.addScriptTag({content:await readFile(moduleDir+'chatbot.js','utf8')});
+    await page.evaluate(conversation=>{
+        const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node;};
+        const root=document.querySelector('main');
+        const card=(parent,title)=>{const node=el('section',null,'admin-card');if(title)node.append(el('h2',title,'admin-card-title'));parent.append(node);return node;};
+        const table=(_kind,rows,parent)=>{
+            const body=el('tbody'),table=el('table',null,'admin-table');
+            for(const item of rows){const line=el('tr');line.append(el('td',item.content));body.append(line);}
+            table.append(body);parent.append(table);
+        };
+        return window.workChat.render({kind:'conversations',id:conversation,root,el,card,table,go:()=>{},isCurrent:()=>true,refresh:async()=>{},
+            read:async kind=>kind==='conversations'?[window.row]:window.staffMessages});
+    },conversation);
+    await page.locator('#staffChatReply').fill('Bản nháp của nhân viên');
+    await page.evaluate(incoming=>{
+        window.staffMessages.unshift({id:incoming,content:'Khách vừa gửi ảnh',sender_type:'customer'});
+        window.row={...window.row,updated_at:'v2'};
+        window.dispatchEvent(new CustomEvent('pawpal:staff-chat-updated',{cancelable:true,detail:window.row}));
+    },incoming);
+    await page.getByText('Khách vừa gửi ảnh',{exact:true}).waitFor();
+    await page.getByAltText('Ảnh trong cuộc trò chuyện').waitFor();
+    assert.equal(await page.getByRole('button',{name:'Có tin nhắn mới'}).isVisible(),false);
+    assert.equal(await page.locator('#staffChatReply').inputValue(),'Bản nháp của nhân viên');
+    await page.screenshot({path:path.join(output,'05-staff-tin-moi-khi-dang-soan.png'),animations:'disabled'});
+    await page.getByRole('button',{name:'Gửi tin nhắn',exact:true}).click();
+    await page.waitForFunction(()=>window.staffSend?.p_expected_updated_at==='v2');
+}
+
 async function main(){
     if(live)require('dotenv').config({quiet:true});
     await mkdir(output,{recursive:true});
     const browser=await chromium.launch({channel:process.env.PAWPAL_BROWSER_CHANNEL||'chrome',headless:true});
     try{
-        for(const check of [adminCase,staffCase,matrixCase]){
+        for(const check of live?[adminCase,staffCase,matrixCase]:[adminCase,staffCase,matrixCase,staffTranscriptCase]){
             const page=await browser.newPage({viewport:{width:1250,height:850}});
             await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body class="admin-body"><main class="admin-preview-content staff-workspace"></main></body>'}));
             await page.goto('http://localhost:4173/');

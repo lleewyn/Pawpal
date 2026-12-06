@@ -83,9 +83,12 @@ async function clarifyHealth(question, generateReply) {
         } catch { /* Keep the conditional safety response if the model is unavailable. */ }
         finally { clearTimeout(timer); }
     }
-    const prompt = candidate?.family === 'breathing'
+    const localSignals=candidate?[]:classifyHealth(fold(safeQuestion),safeQuestion).filter(currentPetUncertain);
+    const detectedFamilies=Object.keys(families).filter(family=>localSignals.some(signal=>families[family].test(signal.evidence)));
+    const family=candidate?.family||(detectedFamilies.length===1?detectedFamilies[0]:null);
+    const prompt = family === 'breathing'
         ? 'Bé có đang phải gắng sức để thở ngay lúc này không?'
-        : candidate?.family === 'bleeding'
+        : family === 'bleeding'
         ? 'Bé có đang chảy máu ngay lúc này không?'
         : fallback;
     return prompt + ' ' + emergencyIfPresent;

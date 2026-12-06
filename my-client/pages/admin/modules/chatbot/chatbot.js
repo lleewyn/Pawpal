@@ -137,18 +137,49 @@ render:async(ctx)=>{if(ctx.kind==='staff-copilot')return renderStaffCopilot(ctx)
                 const conversations = await read('conversations', { id });
                 if (!ctx.isCurrent()) return true;
                 if (!conversations.length) { card(root).append(el('p', 'Không tìm thấy hội thoại được giao.')); return true; }
-                const transcript=card(root,'Hội thoại được giao'),transcriptContent=el('div'),transcriptPager=el('nav',null,'workspace-pager');transcript.append(transcriptContent);transcriptPager.setAttribute('aria-label','Trang tin nhắn hội thoại');root.append(transcriptPager);let transcriptTurn=0;
+                const transcript=card(root,'Hội thoại được giao'),transcriptContent=el('div'),transcriptPager=el('nav',null,'workspace-pager');transcript.append(transcriptContent);transcriptPager.setAttribute('aria-label','Trang tin nhắn hội thoại');root.append(transcriptPager);let transcriptTurn=0,transcriptPage=1;
+                const latestButton=el('button','Có tin nhắn mới','admin-btn admin-btn-secondary workspace-chat-latest');latestButton.type='button';latestButton.hidden=true;transcript.prepend(latestButton);
+                const transcriptStatus=el('p','','workspace-error');transcriptStatus.setAttribute('role','status');transcript.append(transcriptStatus);
                 const chatMedia=await import('/scripts/shared/chat-media.mjs');if(!ctx.isCurrent())return true;
                 const chatHeaders=async()=>{const {data,error}=await getSupabaseClient().auth.getSession();if(error||!data.session)throw Error('Vui lòng đăng nhập lại.');return {Authorization:'Bearer '+data.session.access_token};};
                 const chatGallery=chatMedia.createChatMediaGallery({headers:chatHeaders});let chatEditor;
-                const mediaObserver=new MutationObserver(()=>{if(!root.isConnected||!ctx.isCurrent()){chatGallery.clear();chatEditor?.clear();mediaObserver.disconnect();}});mediaObserver.observe(document.body,{childList:true,subtree:true});
+                const mediaObserver=new MutationObserver(()=>{if(!root.isConnected||!ctx.isCurrent()){window.removeEventListener('pawpal:staff-chat-updated',onChatUpdate);chatGallery.clear();chatEditor?.clear();mediaObserver.disconnect();}});mediaObserver.observe(document.body,{childList:true,subtree:true});
                 async function transcriptImages(rows,current){
                     chatGallery.clear();const {data,error}=await getSupabaseClient().rpc('list_own_chat_media',{p_conversation:id,p_messages:rows.map(r=>r.id)});if(error)throw error;if(!ctx.isCurrent()||current!==transcriptTurn)return;
                     const cells=[...transcriptContent.querySelectorAll('tbody tr')].map(tr=>tr.lastElementChild),slots=[];
                     for(const item of data||[]){const index=rows.findIndex(r=>r.id===item.message_id);if(cells[index])slots.push({root:cells[index],asset:item.asset_id});}await chatGallery.render(slots);
                 }
                 if(PawpalAdminAccess.state.user.permissions.includes('work.copilot.use')){const assistant=el('button','Soạn nháp với trợ lý','admin-btn admin-btn-secondary');assistant.type='button';assistant.onclick=()=>go('tab-ai-copilot?conversation='+encodeURIComponent(id));transcript.prepend(assistant);}
-                async function loadTranscript(page=1){const current=++transcriptTurn;window.PawpalAdmin.renderBlockSkeleton(transcriptContent, 'Đang tải hội thoại');transcriptPager.replaceChildren();try{const rows=await read('messages',{id,page});if(!ctx.isCurrent()||current!==transcriptTurn)return true;transcriptContent.replaceChildren();table('messages',rows,transcriptContent);await transcriptImages(rows,current);if(!ctx.isCurrent()||current!==transcriptTurn)return;for(const[label,next]of [['<',page-1],[String(page),page],['>',page+1]]){const button=el('button',label,next===page?'active':'');button.type='button';button.disabled=next<1||next>page&&rows.length<10;button.onclick=()=>loadTranscript(next);transcriptPager.append(button);}}catch(error){if(ctx.isCurrent()&&current===transcriptTurn){transcriptContent.replaceChildren(el('p',error.message,'workspace-error'));transcriptPager.replaceChildren();}}}
+                async function loadTranscript(page=1){
+                    const current=++transcriptTurn;
+                    if(!transcriptContent.childElementCount)window.PawpalAdmin.renderBlockSkeleton(transcriptContent,'Đang tải hội thoại');
+                    try{
+                        const rows=await read('messages',{id,page});
+                        if(!ctx.isCurrent()||current!==transcriptTurn)return;
+                        transcriptPage=page;
+                        transcriptContent.replaceChildren();transcriptPager.replaceChildren();transcriptStatus.textContent='';
+                        table('messages',rows,transcriptContent);
+                        if(page===1)latestButton.hidden=true;
+                        for(const[label,next]of [['<',page-1],[String(page),page],['>',page+1]]){
+                            const button=el('button',label,next===page?'active':'');button.type='button';
+                            button.disabled=next<1||next>page&&rows.length<10;button.onclick=()=>loadTranscript(next);transcriptPager.append(button);
+                        }
+                        await transcriptImages(rows,current);
+                    }catch(error){
+                        if(ctx.isCurrent()&&current===transcriptTurn)transcriptStatus.textContent=error.message;
+                    }
+                }
+                function onChatUpdate(event){
+                    const row=event.detail;
+                    if(!ctx.isCurrent()||row?.id!==id||row.status!==conversations[0].status)return;
+                    event.preventDefault();
+                    if(row.updated_at===conversations[0].updated_at)return;
+                    conversations[0]=row;
+                    if(transcriptPage===1)void loadTranscript();
+                    else latestButton.hidden=false;
+                }
+                latestButton.onclick=()=>loadTranscript();
+                window.addEventListener('pawpal:staff-chat-updated',onChatUpdate);
                 await loadTranscript();if(!ctx.isCurrent())return true;
                 if (conversations[0].status === 'agent_handling') {
                     const composer = card(root), form = el('form', null, 'workspace-chat-composer'); form.setAttribute('onsubmit', 'return false;');
@@ -540,7 +571,7 @@ rowActions:{chat_queue:{enabled:()=>PawpalAdminAccess.state.user.permissions.inc
                 // Nếu hội thoại đã có tin nhắn được nạp trước đó trong state, giữ lại để không bị chớp giật
                 const existingConv = (PawpalChatbot.state.liveConversations || []).find(c => c.id === rc.id);
 
-                const messages = existingConv && existingConv.messagesLoaded
+                const messages = existingConv?.messages?.length
                     ? existingConv.messages
                     : (latestMsg ? [{
                         id: latestMsg.id,
@@ -569,7 +600,12 @@ rowActions:{chat_queue:{enabled:()=>PawpalAdminAccess.state.user.permissions.inc
                     contextAt: existingConv?.contextAt || 0,
                     petsHasMore: existingConv?.petsHasMore || false,
                     ticketsHasMore: existingConv?.ticketsHasMore || false,
-                    unreadCount: isUrgent ? 1 : 0,
+                    latestMessageId:latestMsg?.id,
+                    latestMessagePreview:latestMsg?.content,
+                    latestMessageToxic:latestMsg?.is_toxic,
+                    hasNewCustomerMessage:PawpalChatbot.state.currentConversation?.id!==rc.id&&
+                        (Boolean(existingConv?.hasNewCustomerMessage)||Boolean(existingConv&&existingConv.latestMessageId!==latestMsg?.id&&
+                         (['customer','guest'].includes(latestMsg?.sender_type)||latestMsg?.sender_type==='system'&&latestMsg.content?.startsWith('Cảnh báo an toàn từ PawPal\n')))),
                     updatedAt: new Date(rc.updated_at || rc.created_at).toLocaleTimeString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }),
                     sentimentLevel: sLevel,
                     sentimentText: sText,
@@ -587,7 +623,7 @@ rowActions:{chat_queue:{enabled:()=>PawpalAdminAccess.state.user.permissions.inc
                     pets: existingConv?.pets || [],
                     smartResponses: [],
                     messages: messages,
-                    messagesLoaded: Boolean(existingConv?.messagesLoaded),
+                messagesLoaded: Boolean(existingConv?.messagesLoaded&&existingConv.updatedAtRaw===rc.updated_at),
                     contextLoaded: Boolean(existingConv?.contextLoaded)
                 };
             });
@@ -718,8 +754,8 @@ rowActions:{chat_queue:{enabled:()=>PawpalAdminAccess.state.user.permissions.inc
         }
 
         if (tasks.length > 0) {
-            try { await Promise.all(tasks); } catch(error) {conv.messagesLoaded=false;conv.messages=[];console.warn('[Chatbot] Conversation details unavailable');}
-            if (PawpalChatbot.state.currentConversation && PawpalChatbot.state.currentConversation.id === conv.id) {
+            try { await Promise.all(tasks); } catch(error) {conv.messagesLoaded=false;console.warn('[Chatbot] Conversation details unavailable');}
+            if (PawpalChatbot.state.currentConversation === conv) {
                 PawpalChatbot.subtabs.live?.renderCurrentChat?.();
                 PawpalChatbot.subtabs.live?.renderCustomerInfoPanel?.();
             }

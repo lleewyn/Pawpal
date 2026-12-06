@@ -434,7 +434,8 @@
         filtered.forEach(conv => {
             const isActive = currentConversation && currentConversation.id === conv.id;
             const lastMsg = (conv.messages && conv.messages.length > 0) ? conv.messages[conv.messages.length - 1] : null;
-            const snippet = lastMsg ? (lastMsg.isToxic ? '[Nội dung đã được che mờ]' : formatSnippetPreview(lastMsg.text)) : '...';
+            const preview=conv.latestMessagePreview??lastMsg?.text;
+            const snippet=preview?((conv.latestMessageToxic??lastMsg?.isToxic)?'[Nội dung đã được che mờ]':formatSnippetPreview(preview)):'...';
 
             let sentimentDot = '';
             if (conv.sentimentLevel >= 4) {
@@ -477,6 +478,7 @@
                     <div class="conv-bottom-left">
                         ${trendHtml}${sentimentDot}
                         ${handoverTag}
+                        ${conv.hasNewCustomerMessage?'<span class="conv-new-message">Có tin nhắn mới</span>':''}
                         <span class="sla-timer-pill ${sla.className} sla-pill-${conv.id}">${sla.text}</span>
                     </div>
                 </div>
@@ -484,6 +486,7 @@
 
             item.addEventListener('click', () => {
                 clearRawMessages();
+                conv.hasNewCustomerMessage=false;
                 PawpalChatbot.state.currentConversation = conv;
                 sessionStorage.setItem('pawpal_admin_chatbot_conv_id', conv.id);
                 renderConversationsList();

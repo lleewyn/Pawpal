@@ -13,7 +13,7 @@ const faq=(question,topic,notice)=>({faq:question,topic,...(notice?{notice}:{})}
 const link=(label,path)=>`[${label}](${path})`;
 const booking=link('Chọn dịch vụ và thời gian','/booking');
 const shop=link('Xem sản phẩm','/shop');
-const lookup=link('Tra cứu đơn và lịch guest','/return-guest');
+const lookup=link('Tra cứu đơn hàng và lịch hẹn','/return-guest');
 const advice=(kind,extra={})=>({request:{kind,...extra},topic:kind});
 function isFollowup(text){const q=fold(text),words=q?q.split(' ').length:0;return q.length<180&&!/ho so|doanh thu|mat khau|tai khoan ngan hang/.test(q)&&((/\bkg\b|\bkm\b|\d+\s*(?:kg|km)/.test(q)&&words<=10)||(words<=6&&/^(?:(?:be|cho|meo|cun|nang|khoang|tam|con|loai|gia|vay|the|dat|mua)(?: |$)|[0-9])/.test(q)));}
 function measure(text,unit,max){const m=fold(text).match(new RegExp('(\\d+(?:[.,]\\d+)?)\\s*'+unit+'\\b'));if(!m)return null;const n=Number(m[1].replace(',','.'));return n>0&&n<=max?n:null;}

@@ -25,7 +25,7 @@
   nội dung với nguồn chuyên môn, còn chờ bác sĩ thú y rà soát taxonomy.
   [Merck Veterinary Manual](https://www.merckvetmanual.com/multimedia/table/when-to-see-a-veterinarian) ·
   [AVMA](https://avma.org/resources/pet-owners/emergencycare/13-animal-emergencies-require-immediate-veterinary-consultation-andor-care)
-- **Kiểm thử.** 144 ca khách hàng, 50 ca Admin và Staff, benchmark quy
+- **Kiểm thử.** 147 ca khách hàng, 50 ca Admin và Staff, benchmark quy
   tắc 58 câu, migration, rollback và cạnh tranh bằng hai kết nối
   PostgreSQL cục bộ. Chrome kiểm tra
   giao diện thật với dữ liệu thử. Đã mở lại ảnh Admin, Staff trên máy
@@ -46,18 +46,32 @@
   [Tập chạy lại](artifacts/chatbot-admin-staff-audit/live-holdout.json) ·
   [Tập Member](artifacts/chatbot-admin-staff-audit/live-member.json).
 - **Bộ nhãn mới.** Ghi nhãn và phản hồi kỳ vọng cho 12 câu tổng hợp
-  trước khi chạy Gemini, với 5 giây giữa các lượt gọi. Kết quả đối
-  chiếu khớp 10/12 ca nếu tính cả kiểm tra tuyến máy chủ. Ca “gửi
-  trả” được Gemini nhận diện đúng nhưng bộ kiểm tra chưa mở tuyến
-  đổi trả. Ca “gắng sức mới hít vào được” chưa qua bộ lọc đề xuất
-  hỏi rõ dấu hiệu. Bộ nhãn giữ nguyên sau khi biết kết quả. Phần kỳ
-  vọng về câu trả lời dùng để rà soát thủ công, còn phép thử này đo
-  bộ phân loại và tuyến được chấp nhận.
+  trước khi chạy Gemini, với 5 giây giữa các lượt gọi. Lần đầu đạt
+  10/12 khi tính cả kiểm tra tuyến máy chủ. Đã bổ sung cách diễn đạt
+  “gửi trả” cho chính sách đổi trả và “gắng sức mới hít vào” cho bước
+  hỏi rõ tình trạng hiện tại. Máy chủ giữ câu hỏi làm rõ và hướng dẫn
+  có điều kiện khi Gemini lỗi. Cùng bộ nhãn đạt 12/12 sau bản sửa,
+  gồm 4/4 tuyến công khai và 3/3 ca kiểm tra đề xuất hỏi rõ dấu hiệu.
+  Kiểm thử trình duyệt với dữ liệu thử xác nhận lời đáp đổi trả không
+  tự hứa nhận hàng, và lời đáp sức khỏe hỏi rõ triệu chứng, có hướng
+  dẫn liên hệ thú y nếu dấu hiệu đang xảy ra.
   [Bộ nhãn](scripts/test/chat_public_review_labels.cjs) ·
-  [Kết quả chạy](artifacts/chatbot-admin-staff-audit/live-review-labels.json).
+  [Trước bản sửa](artifacts/chatbot-admin-staff-audit/live-review-labels.json) ·
+  [Sau bản sửa](artifacts/chatbot-admin-staff-audit/live-review-labels-after-fix.json) ·
+  [Ảnh đổi trả](artifacts/chatbot-review-fixes/07-hoi-chinh-sach-gui-tra.png) ·
+  [Ảnh hỏi rõ dấu hiệu](artifacts/chatbot-review-fixes/06-hoi-ro-chuyen-tho.png).
+- **Bàn giao cho nhân viên.** Hệ thống lưu tin và ảnh vào cùng hội thoại
+  trong cả hai trạng thái chờ và đang hỗ trợ. Khách thấy xác nhận sau khi
+  máy chủ lưu. Nhân viên đang mở hội thoại nhận tin mới và giữ bản nháp.
+  Một lượt Gemini CLI phản biện các ca mất xác nhận, lỗi tải lịch sử và
+  thay đổi trạng thái khi đang gửi. Đã kiểm thử trên Chrome với dữ liệu
+  thử và chạy migration 308 cùng rollback trên PostgreSQL nhúng.
+  [Ảnh khách đang chờ](artifacts/chatbot-staff-handoff/03-xac-nhan-gui-trong-hang-cho.png) ·
+  [Ảnh nhân viên đang soạn](artifacts/chatbot-staff-handoff/05-staff-tin-moi-khi-dang-soan.png) ·
+  [Ảnh khách đang được hỗ trợ](artifacts/chatbot-staff-handoff/07-nhan-vien-dang-ho-tro.png).
 - **Còn chờ nghiệm thu.** Chưa có dữ liệu gán nhãn độc lập từ người
   đánh giá, kiểm chứng Supabase staging và pilot production. Cần áp dụng
-  migration 303–307 theo thứ tự trên staging, gồm các migration chưa
+  migration 303–308 theo thứ tự trên staging, gồm các migration chưa
   áp dụng ở môi trường đó, rồi soát CI, quyền tài khoản thử, Realtime
   và flags. Rollback SQL đi cùng từng migration và thực hiện theo thứ
   tự ngược khi cần. Giao diện benchmark chỉnh hai kỳ vọng là cấp cảm

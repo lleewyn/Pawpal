@@ -9,7 +9,7 @@ const publicRoutes={
     location:{cue:/\b(?:dia chi cua hang|cua hang (?:nam )?o dau|chi nhanh|dia chi tiem)\b/,request:{kind:'store'}},
     voucher_help:{cue:/\b(?:voucher|uu dai|ma giam gia|khuyen mai)\b/,faq:'PawPal có khuyến mãi dịch vụ không?',topic:'offers'},
     delivery_policy:{cue:/\b(?:giao hang|giao nhan|phi ship|van chuyen)\b/,faq:'Phí giao hàng và phạm vi giao nhận được xác nhận ở đâu?',topic:'delivery'},
-    returns_policy:{cue:/\b(?:doi tra|tra hang|hang loi)\b/,faq:'Tôi muốn đổi trả hàng thì làm thế nào?',topic:'returns'},
+    returns_policy:{cue:/\b(?:doi tra|tra hang|hang loi|gui tra(?! (?:lai )?(?:loi|tin nhan|email|tien|khoan tien)\b))\b/,faq:'Tôi muốn đổi trả hàng thì làm thế nào?',topic:'returns'},
     booking_cancel_guidance:{cue:/\b(?:huy (?:lich|hen|buoi hen))\b/,faq:'Tôi có thể hủy lịch không?',topic:'cancel'},
     booking_change_guidance:{cue:/\b(?:(?:doi|dich) (?:lich|buoi hen|(?:ngay|gio) hen)|hen lai)\b/,reply:'Bạn mở [Tra cứu đơn và lịch hẹn](/return-guest) để xem lịch đã đặt, hoặc liên hệ PawPal qua mục [Liên hệ](/contact) để hỏi cách đổi lịch.'}
 };

@@ -30,7 +30,8 @@ function initFab(){
  if(!guest||!issued||Date.now()-issued>7*86400000){guest=crypto.randomUUID()+crypto.randomUUID();issued=Date.now();localStorage.setItem(tokenKey,guest);localStorage.setItem(tokenKey+'_at',issued);}
  let identity='guest',epoch=0;const pending=new Set(),partReads=new Map();
  const safetyNoticeKey='pawpal_chat_safety_notice_v1';let safetyNotice=null;
- let waitingReplyUnavailable=null;
+ const acknowledged=new Map();
+ let lastSent=false,historyUnavailable=false,readSequence=0,appliedRead=0;
  try{safetyNotice=JSON.parse(sessionStorage.getItem(safetyNoticeKey)||'null');}catch{}
  const handoffKey='pawpal_chat_member_handoff_v1';let resumingHandoff=false;
  function pendingHandoff(){try{const value=JSON.parse(sessionStorage.getItem(handoffKey)||'null');if(value&&value.guestIssued===issued&&Date.now()-value.at>=0&&Date.now()-value.at<1800000&&/^[0-9a-f-]{36}$/i.test(value.conversation)&&typeof value.draft==='string'&&value.draft.length<=2000)return value;}catch{}sessionStorage.removeItem(handoffKey);return null;}
@@ -100,6 +101,9 @@ function initFab(){
     let boundary;while((boundary=buffer.indexOf('\n\n'))>=0){const frame=buffer.slice(0,boundary);buffer=buffer.slice(boundary+2);const type=frame.match(/^event: (\w+)$/m)?.[1],raw=frame.match(/^data: (.*)$/m)?.[1];if(!raw)continue;const data=JSON.parse(raw);
      if(type==='error')throw Object.assign(Error(data.error||'PawPal chưa trả lời xong. Bạn thử gửi lại nhé.'),{status:data.status,retryable:data.retryable,code:data.code});
      if(type==='done'){if(data.ok!==true)throw Error('Chưa xác nhận gửi.');done=data;}
+     else if(!done&&submission&&type==='status'&&data.phase==='answering'&&status==='bot_handling'){
+      submission.phase='answering';render();
+     }
      else if(!done&&submission&&type==='reset'){submission.answer='';updateStreamPreview();}
      else if(!done&&submission&&type==='delta'){if(typeof data.text!=='string'||(submission.answer||'').length+data.text.length>16000)throw Error('Phản hồi chưa hợp lệ.');submission.answer=(submission.answer||'')+data.text;updateStreamPreview();}
     }
@@ -118,7 +122,7 @@ function initFab(){
   const closed=['resolved','closed','completed','blocked'].includes(status);input.disabled=closed;send.disabled=busy||closed;
   const attach=$('fabChatAttachBtn');if(attach){attach.hidden=identity==='guest';attach.disabled=identity==='guest'||busy||closed;}
   input.readOnly=Boolean(busy&&mediaDraft?.count()||recovery?.mediaAssetIds?.length&&submission?.phase==='failed');
-  const button=$('fabHandoverBtn');if(button){button.textContent=status==='waiting_agent'?'Hỏi lại trợ lý':'Gặp chuyên viên';button.disabled=busy||['agent_handling','resolved','closed','completed','blocked'].includes(status);}
+  const button=$('fabHandoverBtn');if(button){button.textContent=status==='waiting_agent'?'Hỏi lại trợ lý':'Gặp chuyên viên';button.hidden=closed||status==='agent_handling';button.disabled=busy||button.hidden;}
   messages.querySelectorAll('.fab-answer-unhelpful').forEach(button=>button.disabled=busy||status!=='bot_handling');
   const edit=messages.querySelector('.fab-send-edit');
   if(edit)edit.disabled=busy||closed||Boolean(input.value.trim()&&input.value.trim()!==submission?.question);
@@ -130,9 +134,11 @@ function initFab(){
   const labels={bot_handling:'Hỗ trợ tự động',waiting_agent:'Đang chờ nhân viên',agent_handling:'Nhân viên đang hỗ trợ',resolved:'Đã hoàn tất',closed:'Đã đóng',completed:'Đã hoàn tất',blocked:'Tạm khóa'};
   notify(labels[status]||'Đang xử lý');
   const statusElement=$('fabChatStatus');statusElement.classList.toggle('waiting',status==='waiting_agent');statusElement.classList.toggle('live',status==='agent_handling');
-  const handoffNotice=$('fabHandoffNotice');if(handoffNotice){handoffNotice.hidden=status!=='waiting_agent';handoffNotice.textContent=waitingReplyUnavailable?.conversation===active&&waitingReplyUnavailable?.owner===identity
-   ?'Tin nhắn đã lưu. Bạn có thể chọn Hỏi lại trợ lý để rời hàng chờ và tiếp tục chat tự động.'
-   :'Bạn có thể gửi thêm tin nhắn hoặc ảnh trong lúc chờ.';}
+  const handoffNotice=$('fabHandoffNotice');if(handoffNotice){
+   handoffNotice.hidden=!['waiting_agent','agent_handling'].includes(status);
+   handoffNotice.textContent=status==='agent_handling'?'Nhân viên đang hỗ trợ hội thoại này. Bạn có thể gửi thêm thông tin nếu cần.':
+    (lastSent?'Tin nhắn của bạn đã được ghi nhận. ':'')+'Bạn có thể gửi thêm tin nhắn hoặc hình ảnh trong lúc chờ. Nhân viên sẽ xem toàn bộ nội dung khi tiếp nhận hội thoại.';
+  }
  }
  function safetyPresentation(row){
   if(row.sender_type!=='bot'||typeof row.content!=='string')return null;
@@ -155,7 +161,7 @@ function initFab(){
  function render(){
   messages.classList.remove('fab-member-prompt-open');
   mediaGallery?.clear();const mediaSlots=[];
-  messages.replaceChildren();if(!rows.length&&!submission){
+  messages.replaceChildren();if(!rows.length&&!submission&&!acknowledged.size){
    const empty=document.createElement('div');empty.className='fab-chat-welcome';
    empty.innerHTML='<span class="fab-welcome-label">Chào bạn, PawPal đây!</span><h3>Mình có thể giúp gì cho bé?</h3><p>Hỏi về dịch vụ, cách đặt lịch hoặc những điều cần chuẩn bị khi đưa bé đến PawPal.</p><div class="fab-welcome-prompts"></div><small>Trợ lý tự động hỗ trợ thông tin ban đầu. Đăng nhập hoặc thiết lập mật khẩu thành viên để chọn “Gặp chuyên viên”.</small>';
    for(const prompt of ['Tư vấn dịch vụ tắm và cắt tỉa','Cách đặt lịch cho bé','Cần chuẩn bị gì khi gửi bé?']){const button=document.createElement('button');button.type='button';button.textContent=prompt;button.onclick=()=>{input.value=prompt;input.focus({preventScroll:true});};empty.querySelector('.fab-welcome-prompts').append(button);}
@@ -164,8 +170,9 @@ function initFab(){
   if(more){const b=document.createElement('button');b.type='button';b.className='fab-chat-read-btn';b.textContent='Tin nhắn trước';b.onclick=async()=>{const target=active;b.disabled=true;try{const first=rows[0];const data=await api('public_read',{conversationId:target,beforeAt:first.created_at,beforeId:first.id});if(active!==target)return;const old=data.messages.slice().reverse();more=typeof data.hasMore==='boolean'?data.hasMore:old.length===30;rows=[...old,...rows];const height=messages.scrollHeight;render();messages.scrollTop=messages.scrollHeight-height;}catch(error){showError(error);b.disabled=false;}};messages.append(b);}
   if(newPage){const b=document.createElement('button');b.type='button';b.className='fab-chat-read-btn';b.textContent='Xem tin nhắn mới';b.onclick=()=>{rows=newPage.rows;more=newPage.more;newPage=null;render();messages.scrollTop=messages.scrollHeight;};messages.append(b);}
   const latestBot=rows.findLast(row=>row.sender_type==='bot');
-  for(const row of rows){
+  for(const row of [...rows,...acknowledged.values()]){
    const div=document.createElement('div');div.className='fab-chat-bubble '+(['customer','guest'].includes(row.sender_type)?'fab-chat-bubble--user':row.sender_type==='staff'?'fab-chat-bubble--staff':'fab-chat-bubble--bot');
+   if(acknowledged.has(row.id))div.dataset.acknowledgedRequest='true';
    const name=document.createElement('div');name.className='fab-msg-time';name.textContent=({staff:'Nhân viên',bot:'PawPal',system:'Hệ thống',guest:'Bạn',customer:'Bạn'})[row.sender_type]+' · '+new Date(row.created_at).toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit'});div.append(name);
    const safety=safetyPresentation(row);
    const safetyEvent=row.sender_type==='system'&&String(row.content||'').startsWith('Cảnh báo an toàn từ PawPal\n');
@@ -218,8 +225,9 @@ function initFab(){
     appendSafetyNotice(submission.id);
    }
    const note=document.createElement('div');note.className='fab-send-state';note.setAttribute('role','status');
-   const waiting=['sending','reading'].includes(submission.phase);
-   note.textContent=waiting?(status==='bot_handling'?'PawPal đang trả lời…':'Đang gửi tin nhắn…'):submission.phase==='failed'?submission.errorText||'Chưa xác nhận được tin nhắn. Nội dung đã được giữ.':'Đã gửi. Chưa tải được phản hồi. Bạn có thể mở lại hội thoại để kiểm tra.';
+   const waiting=submission.phase!=='failed';
+   note.textContent=waiting?(submission.phase==='answering'&&status==='bot_handling'?'PawPal đang trả lời…':'Đang gửi tin nhắn…'):
+    submission.errorText||'Chưa xác nhận được tin nhắn. Nội dung đã được giữ.';
    if(submission.phase==='failed'){
     note.classList.add('fab-send-state--failed');
     const question=submission.question;
@@ -235,16 +243,35 @@ function initFab(){
     if(actions.childElementCount)note.append(actions);
    }
    messages.append(note);messages.setAttribute('aria-busy',String(waiting));
-  }else messages.setAttribute('aria-busy','false');
+  }else{
+   messages.setAttribute('aria-busy','false');
+   const confirmation=status==='waiting_agent'?'Đã gửi tin nhắn. Hội thoại đang chờ nhân viên tiếp nhận.':
+    status==='agent_handling'?'Tin nhắn đã được gửi. Nhân viên đang hỗ trợ bạn.':null;
+   if(lastSent&&(confirmation||historyUnavailable)){
+    const note=document.createElement('div');note.className='fab-send-state';note.setAttribute('role','status');
+    note.textContent=(confirmation||'Đã gửi tin nhắn.')+(historyUnavailable?' PawPal chưa tải lại được lịch sử.':'');
+    if(historyUnavailable){
+     const reload=document.createElement('button');reload.type='button';reload.className='fab-chat-read-btn';reload.textContent='Tải lại lịch sử';
+     reload.onclick=async()=>{reload.disabled=true;try{await read(true);}catch(error){if(!error.stale)reload.disabled=false;}};
+     note.append(' ',reload);
+    }
+    messages.append(note);
+   }
+  }
   updateStreamPreview();
   setMode();
  }
  async function read(force=false){
-  if(!active)return;const target=active;const data=await api('public_read',{conversationId:target,...(!force&&version?{since:version}:{})});if(active!==target)return;
-  status=data.status;version=data.updatedAt;const recoveredRead=submission&&!busy&&submission.phase==='read_failed';if(recoveredRead)submission=null;if(data.notModified){if(recoveredRead)render();else setMode();return;}
+  if(!active)return;const target=active,sequence=++readSequence;
+  const data=await api('public_read',{conversationId:target,...(!force&&!acknowledged.size&&version?{since:version}:{})});
+  if(active!==target||sequence<appliedRead)return;
+  appliedRead=sequence;status=data.status;version=data.updatedAt;
+  if(data.notModified){setMode();return;}
   const incoming=data.messages.slice().reverse(),pageMore=typeof data.hasMore==='boolean'?data.hasMore:incoming.length===30;
+  for(const row of incoming)acknowledged.delete(row.id);
+  historyUnavailable=acknowledged.size>0;
   if(!busy&&submission?.phase==='failed'&&incoming.some(row=>row.id===submission.id)){
-   submission=null;request=null;clearRecovery();mediaDraft?.saved();
+   submission=null;request=null;lastSent=true;clearRecovery();mediaDraft?.saved();
   }
   const map=new Map(rows.map(r=>[r.id,r]));
   if(rows.length&&!incoming.some(r=>map.has(r.id))){
@@ -266,27 +293,31 @@ function initFab(){
    const mediaAssetIds=mediaDraft?.count()?await mediaDraft.prepare():(recovery?.mediaAssetIds||[]);current(stamp);
    persistRecovery({...recovery,mediaAssetIds});mediaDraft?.sent();sendStarted=true;
    const acknowledgement=await api('public_send',{conversationId:active,question,requestId:request.id,mediaAssetIds});current(stamp);
-   waitingReplyUnavailable=acknowledgement.waitingReplyUnavailable?{conversation:active,owner:identity}:null;
-   mediaDraft?.saved();submission.phase='reading';
+   appliedRead=++readSequence;
+   if(['waiting_agent','agent_handling'].includes(acknowledgement.status))status=acknowledgement.status;
+   if(!rows.some(row=>row.id===request.id))acknowledged.set(request.id,{id:request.id,content:question,
+    sender_type:identity==='guest'?'guest':'customer',created_at:new Date(submission.at).toISOString()});
+   lastSent=true;
    if(acknowledgement.urgentCare===true||acknowledgement.urgentCare==='person'){
     safetyNotice={conversation:active,owner:identity,requestId:request.id,care:acknowledgement.urgentCare};
     try{sessionStorage.setItem(safetyNoticeKey,JSON.stringify(safetyNotice));}catch{}
-    render();messages.scrollTop=messages.scrollHeight;
    }
-   request=null;clearRecovery();await read(true);current(stamp);submission=null;
-  }catch(error){if(stamp===epoch){if(!sendStarted)mediaDraft?.freeze(false);sendError=error;if(submission){submission.answer='';submission.phase=submission.phase==='reading'?'read_failed':'failed';submission.retryable=error.retryable;submission.errorText=error.status===429||error.retryable===false?error.message:null;}}}finally{if(stamp===epoch){busy=false;render();messages.scrollTop=messages.scrollHeight;if(sendError&&!submission)showError(sendError);else if(sendError?.code==='MEMBERSHIP_REQUIRED')membershipPrompt();}}
+   request=null;submission=null;clearRecovery();mediaDraft?.saved();render();messages.scrollTop=messages.scrollHeight;
+   try{await read(true);current(stamp);}catch(error){if(!error.stale&&stamp===epoch)historyUnavailable=true;}
+  }catch(error){if(stamp===epoch){if(!sendStarted)mediaDraft?.freeze(false);sendError=error;if(submission){submission.answer='';submission.phase='failed';submission.retryable=error.retryable;submission.errorText=error.status===429||error.retryable===false?error.message:null;}}}finally{if(stamp===epoch){busy=false;render();messages.scrollTop=messages.scrollHeight;if(sendError&&!submission)showError(sendError);else if(sendError?.code==='MEMBERSHIP_REQUIRED')membershipPrompt();}}
  }
  function resetChatRequests(){
   epoch++;
   for(const controller of pending)controller.abort();
   resumingHandoff=false;busy=false;polling=false;
+  acknowledged.clear();lastSent=false;historyUnavailable=false;
   resetReads();
  }
  function fresh(){
   resetChatRequests();
   sessionStorage.removeItem(handoffKey);
   mediaDraft?.clear();mediaGallery?.clear();clearRecovery();
-  submission=null;active=null;rows=[];version=null;more=false;newPage=null;request=null;waitingReplyUnavailable=null;input.value='';
+  submission=null;active=null;rows=[];version=null;more=false;newPage=null;request=null;input.value='';
   sessionStorage.removeItem('pawpal_chat_active_'+identity);
   $('fabChatHistoryView').style.display='none';$('fabChatMainView').style.display='flex';
   status='bot_handling';render();
@@ -299,7 +330,7 @@ function initFab(){
     const title=document.createElement('span');title.className='fab-history-card-title';title.textContent=new Date(c.created_at).toLocaleDateString('vi-VN',{timeZone:'Asia/Bangkok',day:'2-digit',month:'2-digit',year:'numeric'});
     const meta=document.createElement('span');meta.className='fab-history-card-meta';meta.textContent='Bắt đầu lúc '+new Date(c.created_at).toLocaleTimeString('vi-VN',{timeZone:'Asia/Bangkok',hour:'2-digit',minute:'2-digit'});
     info.append(title,meta);const action=document.createElement('span');action.className='fab-history-card-open';action.textContent='Xem lại';button.append(info,action);
-    button.onclick=async()=>{if(busy)return;mediaDraft?.clear();clearRecovery();request=null;submission=null;active=c.id;rows=[];version=null;more=false;newPage=null;remember();view.style.display='none';$('fabChatMainView').style.display='flex';try{await read(true);}catch(error){showError(error);}};list.append(button);}
+    button.onclick=async()=>{if(busy)return;resetChatRequests();mediaDraft?.clear();clearRecovery();request=null;submission=null;active=c.id;status=c.status;rows=[];version=null;more=false;newPage=null;remember();view.style.display='none';$('fabChatMainView').style.display='flex';render();try{await read(true);}catch(error){showError(error);}};list.append(button);}
    if(historyPage>0||data.conversations.length===10){const pagination=document.createElement('nav');pagination.className='fab-history-pagination';pagination.setAttribute('aria-label','Trang lịch sử trò chuyện');
     for(const [label,disabled,delta]of [['<',historyPage===0,-1],['>',data.conversations.length<10,1]]){const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('aria-label',delta<0?'Trang trước':'Trang sau');b.disabled=disabled;b.onclick=()=>{historyPage+=delta;history();};pagination.append(b);if(delta<0){const page=document.createElement('span');page.textContent=String(historyPage+1);page.setAttribute('aria-current','page');pagination.append(page);}}
     list.append(pagination);

@@ -850,3 +850,4 @@ body.admin-body .admin-ui-standard.admin-ui-customer-reference :is(.admin-btn,.a
 .rma-items-table tbody tr:hover {
     background-color: #f8faf8;
 }
+.workspace-chat-latest[hidden] { display: none; }

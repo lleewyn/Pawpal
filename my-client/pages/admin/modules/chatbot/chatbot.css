@@ -5034,3 +5034,4 @@ body.admin-body #cannedLibraryPagination {
 }
 .chat-system-safety p { margin: 4px 0; }
 .chat-system-safety time { color: var(--text-muted); font-size: 12px; }
+.conv-new-message { color: var(--text-heading, #236B48); font-size: 11px; font-weight: 600; }

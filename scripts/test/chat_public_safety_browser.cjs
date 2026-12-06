@@ -99,17 +99,22 @@ function testService(sources, savedEvents = []) {
                 return { data: id };
             }
             if (name === 'read_public_chat_rules') return { data: rules };
-            if (name === 'list_chat_media') return { data: [] };
             if (sources && ['read_public_guest_advice', 'read_public_chat_catalog'].includes(name)) return sources.catalog(name, args);
             const chat = conversations.get(args.p_conversation);
             assert.ok(chat, name);
+            if(name==='list_chat_media')return {data:chat.messages
+                .filter(message=>args.p_messages.includes(message.id))
+                .flatMap(message=>(message.assets||[]).map(asset_id=>({message_id:message.id,asset_id})))};
             if (name === 'read_public_guest_seed' || name === 'read_public_chat_seed_v2') {
                 const recent_questions = chat.messages.filter(row => row.sender_type !== 'bot').slice(0, 4).map(row => row.content);
                 return { data: { ...rules, recent_questions, state_v2: chat.state } };
             }
             if (name === 'search_public_chat_context') {
-                const faq = sources ? sources.search(args.p_question) : [brokenOutputTest, mixedEmotion].includes(args.p_question) ?
-                    [{ question: 'Quy định chung', answer: 'PawPal cung cấp thông tin công khai.', complete: true }] : [];
+                const returns='Tôi muốn đổi trả hàng thì làm thế nào?';
+                const faq = sources ? sources.search(args.p_question) :
+                    args.p_question===returns?[{question:returns,answer:'Bạn liên hệ cửa hàng để kiểm tra điều kiện đổi trả.',complete:true}]:
+                    [brokenOutputTest, mixedEmotion].includes(args.p_question) ?
+                        [{ question: 'Quy định chung', answer: 'PawPal cung cấp thông tin công khai.', complete: true }] : [];
                 return { data: { faq, recent: chat.messages.slice(0, 8), incomplete: false } };
             }
             if (name === 'read_public_chat_page') return { data: { messages: chat.messages, hasMore: false } };
@@ -118,13 +123,11 @@ function testService(sources, savedEvents = []) {
                 chat.updated_at = new Date(Math.max(Date.now(), Date.parse(chat.updated_at) + 1)).toISOString();
                 return { data: true };
             }
-            if(name==='post_public_chat_waiting_reply'){
-                assert.equal(chat.status,'waiting_agent');
-                assert.equal(args.p_state_version,stateV2?2:0);
-            }else assert.equal(name, stateV2 ? 'post_public_chat_message_v2' : 'post_public_chat_message_media');
+            assert.equal(name, stateV2 ? 'post_public_chat_message_v2' : 'post_public_chat_message_media');
+            if(['waiting_agent','agent_handling'].includes(chat.status))assert.equal(args.p_reply,null);
             const at = Math.max(Date.now(), Date.parse(chat.updated_at) + 1);
             const userAt = new Date(at).toISOString(), replyAt = new Date(at + 1).toISOString();
-            chat.messages.unshift({ id: args.p_id, sender_type: chat.customer_id ? 'customer' : 'guest', content: args.p_content, created_at: userAt });
+            chat.messages.unshift({ id: args.p_id, sender_type: chat.customer_id ? 'customer' : 'guest', content: args.p_content, created_at: userAt, assets:args.p_assets });
             if (args.p_reply) chat.messages.unshift({ id: randomUUID(), sender_type: 'bot', content: args.p_reply, created_at: replyAt });
             chat.state = args.p_state;
             if (args.p_safety) {
@@ -249,14 +252,36 @@ async function main() {
             await writeFile(path.join(output,'telemetry-fixture.jsonl'),metrics.map(row=>JSON.stringify(row)).join('\n')+'\n');
             await member.locator('#fabChatPanel').screenshot({path:path.join(output,'01-canh-bao-khach-sau-tai-lai.png'),animations:'disabled'});
             const complaint='hôm nay tôi có trải nghiệm không tốt ở tiệm';
-            await send(member,complaint,/mô tả sự việc/i);
-            await member.waitForFunction(()=>!document.getElementById('fabChatSend').disabled);
+            for(let index=0;index<2;index++){
+                await member.locator('#fabChatInput').fill(complaint);
+                await member.locator('#fabChatSend').click();
+                await member.waitForFunction(()=>!document.getElementById('fabChatSend').disabled);
+                assert.match(await member.locator('.fab-send-state').innerText(),/Đã gửi tin nhắn.*chờ nhân viên/);
+            }
+            const queuedText=member.locator('.fab-chat-bubble--user').filter({hasText:complaint});
+            assert.equal(await queuedText.count(),2);
+            assert.equal(await member.locator('.fab-chat-bubble--bot:not(.fab-chat-safety-notice)').count(),0);
             assert.equal(await member.locator('#fabChatStatus').innerText(),'Đang chờ nhân viên');
+            const imageAsset=randomUUID(), imageSession=randomUUID();
+            const imageBytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAQklEQVR4nGMwbwzHiq68voMVkaqeYdSCUQuGgAXUMgiX+lELRi0YChZQyyBc6kctGLVgKFhALYNwqR+1YNSCIWABAJahVGp6x1DSAAAAAElFTkSuQmCC','base64');
+            await member.route('**/api/chat-media?*',route=>{
+                const args=new URL(route.request().url()).searchParams;
+                if(args.get('action')==='prepare')return route.fulfill({json:{ok:true,session_id:imageSession}});
+                if(args.get('action')==='upload'&&args.get('session')===imageSession)return route.fulfill({json:{ok:true,asset_id:imageAsset}});
+                if(args.get('id')===imageAsset)return route.fulfill({contentType:'image/png',body:imageBytes});
+                return route.abort();
+            });
+            await member.locator('#fabChatAttachBtn').click();
+            await member.locator('#fabChatMediaDraft input[type=file]').setInputFiles({name:'anh-thu.png',mimeType:'image/png',buffer:imageBytes});
+            await member.locator('#fabChatSend').click();
+            await member.locator('#fabChatMessages img[alt="Ảnh trong cuộc trò chuyện"]').waitFor();
+            assert.match(await member.locator('.fab-send-state').innerText(),/Đã gửi tin nhắn.*chờ nhân viên/);
+            assert.equal(await member.locator('.fab-chat-bubble--bot:not(.fab-chat-safety-notice)').count(),0);
+            await member.locator('#fabChatPanel').screenshot({path:path.join(output,'03-xac-nhan-gui-trong-hang-cho.png'),animations:'disabled'});
             await member.reload({waitUntil:'domcontentloaded'});
             await member.locator('#fabAiBtn').click();
-            const waitingReply=member.locator('.fab-chat-bubble--bot').filter({hasText:'mô tả sự việc'});
-            await waitingReply.waitFor();
-            assert.equal(await waitingReply.count(),1);
+            await queuedText.last().waitFor();
+            assert.equal(await queuedText.count(),2);
             await member.locator('#fabChatPanel').screenshot({path:path.join(output,'03-tra-loi-trong-hang-cho.png'),animations:'disabled'});
 
             const activeKey='pawpal_chat_active_browser-member';
@@ -288,7 +313,7 @@ async function main() {
             }finally{releaseOldSend();}
             await member.reload({waitUntil:'domcontentloaded'});
             await member.locator('#fabAiBtn').click();
-            await waitingReply.waitFor();
+            await member.locator('.fab-chat-bubble--bot').filter({hasText:'mô tả sự việc'}).waitFor();
             assert.equal(await member.locator('#fabChatStatus').innerText(),'Hỗ trợ tự động');
             assert.equal(await member.locator('.fab-chat-safety-notice--urgent').count(),0);
             const oldConversation=await member.request.post(origin+'/api/admin-chat',{
@@ -303,6 +328,16 @@ async function main() {
             assert.match(await unclear.innerText(),/Lưu ý sức khỏe/);
             await guest.locator('#fabChatPanel').screenshot({path:path.join(output,'05-khach-dau-hieu-chua-ro.png'),animations:'disabled'});
             await guest.context().close();
+
+            const review=await openChat({mobile:true});
+            const breathing=await send(review,'Mình không biết bé có phải gắng sức mới hít vào được không.',/gắng sức để thở ngay lúc này.*Nếu có, hãy liên hệ ngay bác sĩ thú y/);
+            assert.match(await breathing.innerText(),/Lưu ý sức khỏe/);
+            await review.locator('#fabChatPanel').screenshot({path:path.join(output,'06-hoi-ro-chuyen-tho.png'),animations:'disabled'});
+            await review.locator('#fabChatNewBtn').click();
+            const returns=await send(review,'Hàng còn nguyên tem thì mình gửi trả có được không?',/kiểm tra điều kiện đổi trả/);
+            assert.equal(await returns.getByRole('link',{name:'Tra cứu đơn hàng và lịch hẹn'}).getAttribute('href'),'/return-guest');
+            await review.locator('#fabChatPanel').screenshot({path:path.join(output,'07-hoi-chinh-sach-gui-tra.png'),animations:'disabled'});
+            await review.context().close();
 
             const admin=await browser.newPage({viewport:{width:1100,height:760}});
             await admin.goto(origin);
@@ -344,7 +379,7 @@ async function main() {
             });
             assert.equal(await admin.locator('.toxic-text-raw').count(),0);
             assert.equal(await admin.evaluate(()=>PawpalChatbot.state.currentConversation.messages.some(item=>Object.hasOwn(item,'unlockedRawContent'))),false);
-            console.log('PASS persistent safety notice, reply while queued, and a separate new chat during an old send; controlled gateway storage only.');
+            console.log('PASS persistent safety notice, silent queued text and image, and separate new chat during an old send; controlled storage.');
             return;
         }
         if (live && riskPilot) {
@@ -510,7 +545,7 @@ async function main() {
         assert.notEqual(await member.locator('#fabChatStatus').innerText(), 'Đang chờ nhân viên');
         await send(member, 'Tôi muốn gặp nhân viên.', /hàng đợi hỗ trợ/);
         await member.locator('#fabHandoffNotice').waitFor();
-        assert.match(await member.locator('#fabHandoffNotice').innerText(), /gửi thêm tin nhắn hoặc ảnh/);
+        assert.match(await member.locator('#fabHandoffNotice').innerText(), /gửi thêm tin nhắn hoặc hình ảnh/);
         assert.equal(await member.locator('#fabSupportToggleBtn').getAttribute('aria-expanded'), 'false');
         await captureFollowup(member, '04-hang-cho-cua-thanh-vien.png');
 
