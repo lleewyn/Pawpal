@@ -97,13 +97,12 @@
         </div>
 
         <!-- Modal phóng to ảnh dòng thời gian -->
-        <div class="diary-image-modal" id="diaryImageModal" tabindex="-1" style="display: none;">
-            <div class="diary-modal-backdrop" id="diaryModalBackdrop"></div>
+        <dialog class="diary-image-modal" id="diaryImageModal" aria-label="Ảnh nhật ký chăm sóc" aria-describedby="diaryModalCaption">
             <div class="diary-modal-dialog">
                 <button class="diary-modal-close" id="diaryModalClose" type="button" aria-label="Đóng">×</button>
                 <img src="" alt="Ảnh mốc thời gian" id="diaryModalImg" class="diary-modal-img">
                 <div class="diary-modal-caption" id="diaryModalCaption"></div>
             </div>
-        </div>
+        </dialog>
     </div>
 </div>

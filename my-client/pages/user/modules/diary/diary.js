@@ -1080,33 +1080,21 @@ function buildTimelineItemHtml(item, itemIndex) {
 
 function setupDiaryImageModal() {
     const modal = document.getElementById('diaryImageModal');
-    const closeBtn = document.getElementById('diaryModalClose');
-    const backdrop = document.getElementById('diaryModalBackdrop');
-    const modalImg = document.getElementById('diaryModalImg');
-    const modalCaption = document.getElementById('diaryModalCaption');
-
     if (!modal) return;
 
-    const closeModal = () => {
-        modal.classList.remove('show');
-        setTimeout(() => { modal.style.display = 'none'; }, 200);
+    const closeBtn = modal.querySelector('#diaryModalClose');
+    const modalImg = modal.querySelector('#diaryModalImg');
+    const modalCaption = modal.querySelector('#diaryModalCaption');
+    closeBtn.onclick = () => modal.close();
+    modal.onclick = event => {
+        if (event.target === modal) modal.close();
     };
 
-    if (closeBtn) closeBtn.onclick = closeModal;
-    if (backdrop) backdrop.onclick = closeModal;
-
-    window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && modal.classList.contains('show')) {
-            closeModal();
-        }
-    });
-
     window.openDiaryImageModal = (src, caption) => {
-        if (!modalImg) return;
+        if (!modal.isConnected) return;
         modalImg.src = src;
-        if (modalCaption) modalCaption.textContent = caption || '';
-        modal.style.display = 'flex';
-        setTimeout(() => modal.classList.add('show'), 10);
+        modalCaption.textContent = caption || '';
+        if (!modal.open) modal.showModal();
     };
 }
 

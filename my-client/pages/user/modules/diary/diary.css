@@ -1687,39 +1687,38 @@ body {
 
 .diary-image-modal {
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 10500;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    padding: 24px;
-    opacity: 0;
-    transition: opacity 0.25s ease;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    padding: 16px;
+    background: transparent;
+    box-sizing: border-box;
+    overflow: auto;
+    overscroll-behavior: contain;
 }
 
-.diary-image-modal.show {
-    opacity: 1;
+.diary-image-modal[open] {
+    display: grid;
+    place-items: safe center;
 }
 
-.diary-modal-backdrop {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
+.diary-image-modal::backdrop {
     background: rgba(18, 32, 25, 0.8);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
 }
 
+html:has(.diary-image-modal[open]) {
+    overflow: hidden;
+}
+
 .diary-modal-dialog {
-    position: relative;
-    z-index: 2;
-    max-width: 700px;
-    max-height: 90vh;
+    max-width: min(100%, 700px);
+    min-width: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1744,9 +1743,9 @@ body {
 }
 
 .diary-modal-close {
-    position: absolute;
-    top: -42px;
-    right: 0;
+    align-self: flex-end;
+    min-width: 44px;
+    min-height: 44px;
     background: none;
     border: none;
     color: #ffffff;
