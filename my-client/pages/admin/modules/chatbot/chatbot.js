@@ -137,7 +137,7 @@ render:async(ctx)=>{if(ctx.kind==='staff-copilot')return renderStaffCopilot(ctx)
                 const conversations = await read('conversations', { id });
                 if (!ctx.isCurrent()) return true;
                 if (!conversations.length) { card(root).append(el('p', 'Không tìm thấy hội thoại được giao.')); return true; }
-                const transcript=card(root,'Hội thoại được giao'),transcriptContent=el('div'),transcriptPager=el('nav',null,'workspace-pager');transcript.append(transcriptContent);transcriptPager.setAttribute('aria-label','Trang tin nhắn hội thoại');root.append(transcriptPager);let transcriptTurn=0,transcriptPage=1;
+                const transcript=card(root,'Hội thoại được giao'),transcriptContent=el('div',null,'workspace-chat-transcript'),transcriptPager=el('nav',null,'workspace-pager');transcript.append(transcriptContent);transcriptPager.setAttribute('aria-label','Trang tin nhắn hội thoại');root.append(transcriptPager);let transcriptTurn=0,transcriptPage=1;
                 const latestButton=el('button','Có tin nhắn mới','admin-btn admin-btn-secondary workspace-chat-latest');latestButton.type='button';latestButton.hidden=true;transcript.prepend(latestButton);
                 const transcriptStatus=el('p','','workspace-error');transcriptStatus.setAttribute('role','status');transcript.append(transcriptStatus);
                 const chatMedia=await import('/scripts/shared/chat-media.mjs');if(!ctx.isCurrent())return true;
@@ -146,8 +146,13 @@ render:async(ctx)=>{if(ctx.kind==='staff-copilot')return renderStaffCopilot(ctx)
                 const mediaObserver=new MutationObserver(()=>{if(!root.isConnected||!ctx.isCurrent()){window.removeEventListener('pawpal:staff-chat-updated',onChatUpdate);chatGallery.clear();chatEditor?.clear();mediaObserver.disconnect();}});mediaObserver.observe(document.body,{childList:true,subtree:true});
                 async function transcriptImages(rows,current){
                     chatGallery.clear();const {data,error}=await getSupabaseClient().rpc('list_own_chat_media',{p_conversation:id,p_messages:rows.map(r=>r.id)});if(error)throw error;if(!ctx.isCurrent()||current!==transcriptTurn)return;
-                    const cells=[...transcriptContent.querySelectorAll('tbody tr')].map(tr=>tr.lastElementChild),slots=[];
-                    for(const item of data||[]){const index=rows.findIndex(r=>r.id===item.message_id);if(cells[index])slots.push({root:cells[index],asset:item.asset_id});}await chatGallery.render(slots);
+                    const cells=[...transcriptContent.querySelectorAll('tbody tr')].map(tr=>tr.lastElementChild),slots=[],galleries=new Map();
+                    for(const item of data||[]){
+                        const cell=cells[rows.findIndex(r=>r.id===item.message_id)];if(!cell)continue;
+                        if(!galleries.has(cell)){const gallery=el('div',null,'workspace-chat-attachments');cell.append(gallery);galleries.set(cell,gallery);}
+                        slots.push({root:galleries.get(cell),asset:item.asset_id});
+                    }
+                    await chatGallery.render(slots);
                 }
                 if(PawpalAdminAccess.state.user.permissions.includes('work.copilot.use')){const assistant=el('button','Soạn nháp với trợ lý','admin-btn admin-btn-secondary');assistant.type='button';assistant.onclick=()=>go('tab-ai-copilot?conversation='+encodeURIComponent(id));transcript.prepend(assistant);}
                 async function loadTranscript(page=1){
@@ -214,18 +219,19 @@ render:async(ctx)=>{if(ctx.kind==='staff-copilot')return renderStaffCopilot(ctx)
                         } finally { send.disabled = false;if(mode.disabled&&!pendingSend){mode.disabled=input.disabled=false;} }
                     };
                     send.onclick = submit; form.addEventListener('submit', event => { event.preventDefault(); submit(); });
-                    form.append(mode,label, input,mediaRoot, message, send); composer.append(form);
-                    const resolve=el('button','Kết thúc hội thoại','admin-btn admin-btn-secondary');resolve.type='button';resolve.onclick=()=>window.PawpalStaffChatResolution.open({conversationId:id,onSaved:()=>go('tab-support-queue')});composer.append(resolve);
+                    const resolve=el('button','Kết thúc hội thoại','admin-btn admin-btn-secondary');resolve.type='button';resolve.onclick=()=>window.PawpalStaffChatResolution.open({conversationId:id,onSaved:()=>go('tab-support-queue')});
+                    const actions=el('div',null,'workspace-chat-actions');actions.append(send,resolve);
+                    form.append(mode,label,input,mediaRoot,message,actions);composer.append(form);
                 }
                 return true;return true;},
-rowActions:{chat_queue:{enabled:()=>PawpalAdminAccess.state.user.permissions.includes('work.chat.handle'),render:(ctx)=>{const {el,go,read,kind,row,options}=ctx;
-                const cell=el('td'),menu=el('details',null,'workspace-item-menu'),toggle=el('summary','•••'),take=el('button','Tiếp nhận','workspace-item-action'),message=el('p','','workspace-error');toggle.setAttribute('aria-label','Tác vụ tiếp nhận hội thoại');take.type='button';message.setAttribute('role','alert');
+rowActions:{chat_queue:{enabled:()=>PawpalAdminAccess.state.user.permissions.includes('work.chat.handle'),render:(ctx)=>{const {el,go,row}=ctx;
+                const cell=el('td'),menu=el('details',null,'workspace-item-menu'),toggle=el('summary','•••'),take=el('button','Tiếp nhận','workspace-item-action'),message=el('p','','workspace-error'),reload=el('button','Tải lại hàng chờ','workspace-text-button');toggle.setAttribute('aria-label','Tác vụ tiếp nhận hội thoại');take.type=reload.type='button';message.setAttribute('role','alert');reload.hidden=true;
+                reload.onclick=()=>{reload.disabled=true;return window.PawpalAdminViews.refresh();};
                 take.onclick=async()=>{if(take.disabled)return;menu.open=false;take.disabled=true;message.textContent='';const requestId=crypto.randomUUID();
                     const finish=()=>go('tab-live-support',row.id);
                     try{const{data,error}=await getSupabaseClient().rpc('act_admin_chat',{p_request_id:requestId,p_conversation_id:row.id,p_expected_updated_at:row.updated_at,p_action:'take',p_content:''});if(error)throw error;if(data!==requestId)throw Error('invalid_chat_take');finish();}
-                    catch(error){try{const{data}=await getSupabaseClient().rpc('get_staff_chat_receipt',{p_request_id:requestId});if(data?.request_id===requestId&&data.conversation_id===row.id&&data.operation==='take'){finish();return;}}catch{}message.textContent=['42501','PT409'].includes(error.code)?'Hội thoại đã thay đổi hoặc có người tiếp nhận. Tải lại hàng chờ.':'Chưa xác nhận tiếp nhận thành công. Tải lại danh sách để kiểm tra.';}
-                    finally{take.disabled=false;}
-                };menu.append(toggle,take);cell.append(menu,message);return cell;}}}});
+                    catch(error){try{const{data}=await getSupabaseClient().rpc('get_staff_chat_receipt',{p_request_id:requestId});if(data?.request_id===requestId&&data.conversation_id===row.id&&data.operation==='take'){finish();return;}}catch{}message.textContent=['42501','PT409'].includes(error.code)?'Hội thoại đã thay đổi hoặc có người tiếp nhận.':'Chưa xác nhận tiếp nhận thành công.';menu.hidden=true;reload.hidden=false;}
+                };menu.append(toggle,take);cell.append(menu,message,reload);return cell;}}}});
 })();
 
 (function initializeManagementDomain(){

@@ -175,6 +175,7 @@ async function staffTranscriptCase(page){
     },incoming);
     await page.getByText('Khách vừa gửi ảnh',{exact:true}).waitFor();
     await page.getByAltText('Ảnh trong cuộc trò chuyện').waitFor();
+    assert.equal(await page.locator('.workspace-chat-attachments img').count(),1);
     assert.equal(await page.getByRole('button',{name:'Có tin nhắn mới'}).isVisible(),false);
     assert.equal(await page.locator('#staffChatReply').inputValue(),'Bản nháp của nhân viên');
     await page.screenshot({path:path.join(output,'05-staff-tin-moi-khi-dang-soan.png'),animations:'disabled'});
@@ -187,7 +188,7 @@ async function staffTakeCase(page){
     await page.route('**/scripts/shared/chat-media.mjs',async route=>route.fulfill({contentType:'text/javascript',
         body:await readFile('my-client/scripts/shared/chat-media.mjs','utf8')}));
     await page.evaluate(({available,contested,timestamp})=>{
-        window.takeRequests=[];
+        window.takeRequests=[];let contestedTaken=false;
         window.PawpalAdminAccess={state:{user:{permissions:['work.chat.handle']}},isAdmin:()=>false,isStaff:()=>true};
         window.PawpalAdmin={renderTableSkeleton:()=>{},renderBlockSkeleton:(node,message)=>{node.textContent=message;}};
         history.replaceState({},'','#tab-support-queue');
@@ -196,7 +197,7 @@ async function staffTakeCase(page){
             if(name==='list_own_chat_media')return {data:[]};
             if(name==='get_staff_workspace'){
                 if(args.p_kind==='chat_queue')return {data:{items:[
-                    {id:contested,status:'waiting_agent',created_at:'2026-12-06T03:00:00Z',updated_at:timestamp},
+                    ...(!contestedTaken?[{id:contested,status:'waiting_agent',created_at:'2026-12-06T03:00:00Z',updated_at:timestamp}]:[]),
                     {id:available,status:'waiting_agent',created_at:'2026-12-06T03:01:00Z',updated_at:timestamp}
                 ]}};
                 if(args.p_id===available&&args.p_kind==='conversations')return {data:{items:[{id:available,status:'agent_handling',updated_at:timestamp}]}};
@@ -207,7 +208,7 @@ async function staffTakeCase(page){
             }
             if(name!=='act_admin_chat')throw Error(name);
             window.takeRequests.push(args);
-            if(args.p_conversation_id===contested)return {error:{code:'PT409'}};
+            if(args.p_conversation_id===contested){contestedTaken=true;return {error:{code:'PT409'}};}
             if(args.p_conversation_id===available&&args.p_expected_updated_at===timestamp)return {data:args.p_request_id};
             throw Error('Dữ liệu gửi lên chưa đúng');
         }});
@@ -226,10 +227,12 @@ async function staffTakeCase(page){
     const competing = page.getByRole('row').filter({hasText:'10:00'});
     await competing.getByLabel('Tác vụ tiếp nhận hội thoại').click();
     await competing.getByRole('button',{name:'Tiếp nhận',exact:true}).click();
-    await competing.getByRole('alert').getByText('Hội thoại đã thay đổi hoặc có người tiếp nhận. Tải lại hàng chờ.').waitFor();
+    await competing.getByRole('alert').getByText('Hội thoại đã thay đổi hoặc có người tiếp nhận.').waitFor();
     assert.equal(await page.locator('#staffChatReply').count(),0);
     assert.equal(await competing.getByRole('cell').first().evaluate(cell=>getComputedStyle(cell).paddingRight),'12px');
     await page.locator('main section').screenshot({path:path.join(output,'08-staff-tiep-nhan-trung.png'),animations:'disabled'});
+    await competing.getByRole('button',{name:'Tải lại hàng chờ',exact:true}).click();
+    await competing.waitFor({state:'detached'});
 
     const eligible = page.getByRole('row').filter({hasText:'10:01'});
     await eligible.getByLabel('Tác vụ tiếp nhận hội thoại').click();
@@ -237,6 +240,7 @@ async function staffTakeCase(page){
     await page.locator('#staffChatReply').waitFor();
     assert.equal(await page.getByText('Hội thoại được giao',{exact:true}).isVisible(),true);
     assert.equal(await page.getByText('Nhân viên đã tiếp nhận hội thoại.',{exact:true}).isVisible(),true);
+    assert.equal(await page.locator('.workspace-chat-actions button').count(),2);
     const requests = await page.evaluate(()=>window.takeRequests);
     assert.deepEqual(requests.map(({p_conversation_id,p_expected_updated_at,p_action})=>[p_conversation_id,p_expected_updated_at,p_action]),
         [[contested,timestamp,'take'],[available,timestamp,'take']]);

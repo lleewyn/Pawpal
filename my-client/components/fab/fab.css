@@ -1175,6 +1175,7 @@ body:not(.admin-body) .fab-chat-header-actions{display:flex;flex-wrap:wrap;justi
 body:not(.admin-body) .fab-chat-handover-btn{flex-basis:100%;margin:0;background:#e9efdf;color:#214939;border:0;border-radius:9px;padding:7px 10px;font:600 12px/1.5 Inter,system-ui,sans-serif;white-space:nowrap}
 body:not(.admin-body) .fab-chat-icon-btn{width:32px;height:32px;border-radius:9px;color:#eef4ed;background:transparent;border:0}
 body:not(.admin-body) .fab-chat-icon-btn:hover{background:#ffffff18}
+body:not(.admin-body) .fab-chat-header .fab-chat-icon-btn:focus-visible{outline-offset:-3px!important}
 body:not(.admin-body) .fab-chat-main-view{min-height:0;flex:1}
 body:not(.admin-body) .fab-chat-messages{background:#fbfcf9;padding:20px;gap:14px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#d3dfce transparent}
 body:not(.admin-body) .fab-chat-welcome{padding:12px 0;color:#526d5b}

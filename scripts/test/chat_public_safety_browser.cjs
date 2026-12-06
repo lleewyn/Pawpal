@@ -283,6 +283,8 @@ async function main() {
             await member.locator('#fabAiBtn').click();
             await queuedText.last().waitFor();
             assert.equal(await queuedText.count(),2);
+            const closeFocus=await member.locator('#fabChatClose').evaluate(button=>({visible:button.matches(':focus-visible'),offset:getComputedStyle(button).outlineOffset}));
+            assert.deepEqual(closeFocus,{visible:true,offset:'-3px'});
             await member.locator('#fabChatPanel').screenshot({path:path.join(output,'03-lich-su-sau-tai-lai.png'),animations:'disabled'});
 
             const activeKey='pawpal_chat_active_browser-member';
