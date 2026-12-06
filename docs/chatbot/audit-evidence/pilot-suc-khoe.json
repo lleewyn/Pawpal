@@ -7,19 +7,19 @@
       "model": [
         "customer_risk"
       ],
-      "elapsedMs": 1671
+      "elapsedMs": 1170
     },
     {
       "question": "Bé không khó thở, nhưng đang thở gấp.",
       "reply": "Bạn hãy liên hệ ngay bác sĩ thú y hoặc cơ sở cấp cứu thú y gần nhất. PawPal hiểu lúc này bạn rất lo cho bé. Đừng chờ phản hồi trong chat.",
       "model": [],
-      "elapsedMs": 200
+      "elapsedMs": 208
     },
     {
       "question": "Bé đang khó thở.",
-      "reply": "Bạn hãy liên hệ ngay bác sĩ thú y hoặc cơ sở cấp cứu thú y gần nhất. Đừng chờ phản hồi trong chat.",
+      "reply": "Lưu ý an toàn từ PawPal\nBạn hãy liên hệ ngay bác sĩ thú y hoặc cơ sở cấp cứu thú y gần nhất. Đừng chờ phản hồi trong chat.",
       "model": [],
-      "elapsedMs": 93,
+      "elapsedMs": 88,
       "status": "waiting_agent"
     }
   ],

@@ -16,6 +16,7 @@ const testToken = 'pawpal-browser-member';
 const brokenOutputTest = 'Quy định chung chưa phân loại';
 const live = process.argv.includes('--live');
 const spaFollowupOnly = process.argv.includes('--spa-followup');
+const followupEvidenceOnly = process.argv.includes('--followup-evidence');
 const riskPilot = process.argv.includes('--risk-pilot');
 
 async function liveSources() {
@@ -36,7 +37,7 @@ async function liveSources() {
     return {
         rules: rules.data, calls, usage,
         async generate(...args) {
-            if (calls.length >= (riskPilot ? 1 : spaFollowupOnly ? 2 : 5)) throw Error('browser_model_budget');
+            if (calls.length >= (riskPilot ? 1 : spaFollowupOnly ? 2 : followupEvidenceOnly ? 3 : 5)) throw Error('browser_model_budget');
             calls.push(args[3]?.audience);
             return request(...args).catch(error=>{
                 console.error(`Gemini ${args[3]?.audience}: ${error.message}`);
@@ -141,6 +142,21 @@ async function send(page, question, expected) {
     return reply;
 }
 
+async function captureFollowup(page, filename) {
+    const messages = page.locator('#fabChatMessages');
+    const fullyVisible = await messages.evaluate(list => {
+        list.scrollTop = list.scrollHeight;
+        const viewport = list.getBoundingClientRect();
+        const latest = [...list.querySelectorAll('.fab-chat-bubble:not(#fabStreamPreview)')].slice(-4);
+        return latest.length === 4 && latest.every(bubble => {
+            const bounds = bubble.getBoundingClientRect();
+            return bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.bottom + 1;
+        });
+    });
+    assert.ok(fullyVisible, `Two full turns must be visible in ${filename}`);
+    await page.locator('#fabChatPanel').screenshot({ path: path.join(output, filename), animations: 'disabled' });
+}
+
 async function main() {
     await mkdir(output, { recursive: true });
     const sources = live ? await liveSources() : null;
@@ -199,14 +215,18 @@ async function main() {
             const before = sources.calls.length, started = Date.now();
             await member.locator('#fabChatInput').fill('Bé đang khó thở.');
             await member.locator('#fabChatSend').click();
-            const notice = member.locator('#fabChatSafetyNotice');
+            const notice = member.locator('#fabChatMessages .fab-chat-bubble--user:not([data-pending-request]) + #fabChatSafetyNotice');
             await notice.waitFor();
             assert.match(await notice.innerText(), /Đừng chờ phản hồi trong chat/iu);
             assert.equal(await member.locator('#fabChatStatus').innerText(), 'Đang chờ nhân viên');
             assert.equal(await member.locator('#fabChatMessages .fab-chat-bubble--bot').count(), 0);
+            assert.equal(await notice.getAttribute('role'), 'alert');
             assert.equal(sources.calls.length, before);
             measurements.push({ question: 'Bé đang khó thở.', reply: await notice.innerText(), model: [], elapsedMs: Date.now() - started, status: 'waiting_agent' });
-            await member.screenshot({ path: path.join(output, '02-canh-bao-khi-cho-nhan-vien.png') });
+            await member.locator('#fabChatPanel').screenshot({ path: path.join(output, '02-canh-bao-khi-cho-nhan-vien.png'), animations: 'disabled' });
+            await member.reload({ waitUntil: 'domcontentloaded' });
+            await member.locator('#fabAiBtn').click();
+            await notice.waitFor();
             await member.context().close();
             const report = { mode: 'isolated synthetic browser pilot', measurements, usage: sources.usage };
             await writeFile(path.join(output, 'browser-transcripts.json'), JSON.stringify(report, null, 2) + '\n');
@@ -221,8 +241,12 @@ async function main() {
                 ['dat-lich-va-hoi-gia', false, ['Mình muốn đặt lịch tắm cho mèo 5kg cuối tuần và hỏi thêm giá cắt tỉa.']],
                 ['gemini-hieu-cach-noi-tu-nhien', false, ['Làm gọn bộ lông cho mèo 5kg thì phí bao nhiêu?', 'Bé 7kg thì sao?']]
             ];
-            for (const [name, member, questions] of (spaFollowupOnly ? cases.slice(0, 1) : cases)) {
+            const selected = spaFollowupOnly ? cases.slice(0, 1) : followupEvidenceOnly ? [cases[0], cases[3]] : cases;
+            for (const [name, member, questions] of selected) {
                 const page = await openChat({ member });
+                const spa = name === 'gemini-khach-vang-lai';
+                const pricing = name === 'gemini-hieu-cach-noi-tu-nhien';
+                if (spa || pricing) await page.locator('#fabSupportToggleBtn').click();
                 const turns = [];
                 for (const question of questions) {
                     const before = sources.calls.length;
@@ -234,24 +258,30 @@ async function main() {
                         assert.equal(await answer.locator('a').count(), 1);
                         assert.doesNotMatch(reply, /cận trên|0–99/);
                     }
-                    if (name === 'gemini-hieu-cach-noi-tu-nhien') {
+                    if (pricing) {
                         assert.deepEqual(model, turns.length ? [] : ['customer_intent']);
-                        assert.match(reply, turns.length ? /Giá cắt tỉa cho mèo 7 kg/ : /Giá cắt tỉa cho mèo 5 kg/);
+                        assert.match(reply, turns.length ? /^Với mèo 7 kg, .+ có giá / : /Giá cắt tỉa cho mèo 5 kg/);
                         assert.doesNotMatch(reply, /cận trên|0–99/);
                         assert.equal(await answer.locator('a').count(), 1);
+                    }
+                    if (spa && !turns.length) {
+                        assert.match(reply, /đánh giá|quan sát|xem (?:tình trạng|phản ứng)/iu);
+                        assert.doesNotMatch(reply, /thương bé|bé nhát|trao đổi trực tiếp/iu);
                     }
                     if (question === 'Phương án tiếp theo là gì?') {
                         assert.deepEqual(model, []);
                         assert.match(reply, /sấy/iu);
                         assert.match(reply, /(?:hỏi|trao đổi)\b[^.!?]{0,85}(?:nhân viên|PawPal)|hỏi (?:xem )?có (?:thể |cách )/iu);
                         assert.doesNotMatch(reply, /đã chuyển|cam kết hoàn|hoàn tiền cho bạn|để (?:họ|nhân viên) điều chỉnh/iu);
-                    } else if (turns.length && name !== 'gemini-hieu-cach-noi-tu-nhien') {
+                    } else if (turns.length && !pricing) {
                         assert.doesNotMatch(reply, /^(?:PawPal hiểu|Bạn yên tâm|Mình hiểu)/u);
                         assert.match(reply, /(?:trao đổi|bàn bạc|thảo luận|trao đổi lại)\s+(?:trực tiếp\s+)?(?:thêm\s+)?với bạn/iu);
                     }
                     turns.push({ question, reply, model });
+                    if (spa && turns.length === 2) await captureFollowup(page, `${name}-dau.png`);
                 }
-                await page.screenshot({ path: path.join(output, `${name}.png`) });
+                if (spa || pricing) await captureFollowup(page, `${name}.png`);
+                else await page.screenshot({ path: path.join(output, `${name}.png`) });
                 await page.context().close();
                 transcripts.push({ name, turns });
             }

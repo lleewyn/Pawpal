@@ -137,14 +137,20 @@ function format(data,route){
   const forPet=[pet==='cat'?'mèo':pet==='dog'?'chó':'bé',weight?weight+' kg':''].filter(Boolean).join(' ');
   const service=query==='cắt tỉa'?'cắt tỉa':query==='tắm'?'tắm':'dịch vụ';
   const onlyId=data.items.length===1&&data.items[0].service_id;
-  const next=route.bookingGuidance||(/^[0-9a-f-]{36}$/i.test(onlyId||'')?link('Xem gói','/booking?service='+onlyId):booking);
+  const packagePath=/^[0-9a-f-]{36}$/i.test(onlyId||'')?'/booking?service='+onlyId:null;
+  const next=route.bookingGuidance||(packagePath?link('Xem gói',packagePath):booking);
   if(!data.items.length)return {reply:`PawPal chưa tìm thấy mức giá ${service} đã công bố cho ${forPet}.\n\n${next}`,understood:false};
   const prices=data.items.map(item=>{
    const name=text(item.name,180);if(!name)throw Error('invalid_guest_item');
    const duration=Number.isSafeInteger(item.duration)&&item.duration>0?`, khoảng ${item.duration} phút`:'';
-   return `${name} – ${money(item.price)}${duration}.`;
+   return {name,quote:money(item.price)+duration};
   });
-  return {reply:`Giá ${service} cho ${forPet}\n${prices.join('\n')}\n\n${next}`,understood:true};
+  if(route.weightFollowup&&prices.length===1){
+   const item=prices[0],label=/^gói\s/iu.test(item.name)?item.name:'gói '+item.name;
+   const packageName=packagePath?link(label,packagePath):label;
+   return {reply:`Với ${forPet}, ${packageName} có giá ${item.quote}.`+(packagePath?'':`\n\n${next}`),understood:true};
+  }
+  return {reply:`Giá ${service} cho ${forPet}\n${prices.map(item=>`${item.name} – ${item.quote}.`).join('\n')}\n\n${next}`,understood:true};
  }
  if(!data.items.length)return {reply:'Chưa tìm thấy lựa chọn đang cung cấp khớp yêu cầu. Bạn kiểm tra lại tên/SKU hoặc xem lựa chọn khác; mình chưa xác nhận hết hàng, hết phòng hay ngừng dịch vụ. '+(kind==='product'?shop:booking),understood:false};
  const lines=data.items.map(r=>{if(!text(r.name))throw Error('invalid_guest_item');let line='• '+text(r.name,180);

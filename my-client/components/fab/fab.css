@@ -237,14 +237,9 @@
 }
 
 .fab-chat-safety-notice {
-    flex: none;
-    margin: 0;
-    padding: 10px 14px;
+    align-self: flex-start;
     color: #a01e27;
     background-color: #fff5f5;
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 1.45;
 }
 
 .fab-chat-status::before {

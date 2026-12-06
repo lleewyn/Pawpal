@@ -61,6 +61,10 @@ test('a weight correction keeps the grooming action and incompatible weights ask
     const conflict = guest.plan('Mèo 5kg hay 7kg thì giá cắt tỉa bao nhiêu?');
     assert.equal(conflict.request, undefined);
     assert.match(conflict.reply, /xác nhận cân nặng/);
+    const route = { request: { kind: 'grooming', pet: 'cat', weight: 7, query: 'cắt tỉa' }, compactPricing: true, weightFollowup: true };
+    const advice = { kind: 'grooming', items: [{ name: 'Gói cắt tỉa cho mèo', price: 380000, duration: 120,
+        service_id: '11111111-1111-4111-8111-111111111111' }], has_more: false, as_of: '2026-12-06T01:00:00Z' };
+    assert.match(guest.format(advice, route).reply, /^Với mèo 7 kg, \[Gói cắt tỉa cho mèo\]\(\/booking\?service=[\da-f-]+\) có giá 380\.000 đ, khoảng 120 phút\.$/u);
 });
 
 test('a stored projection fills a long chain of short follow-ups without reviving a changed topic', () => {
