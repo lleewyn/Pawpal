@@ -7,6 +7,8 @@ const publicContinuity=require('../scripts/api/chat_public_continuity.js');
 const publicContext=require('../scripts/api/chat_public_context.js');
 const publicIntent=require('../scripts/api/chat_public_intent.js');
 const publicRisk=require('../scripts/api/chat_public_risk.js');
+const publicEmotion=require('../scripts/api/chat_public_emotion.js');
+const publicClassifiers={customer_intent:publicIntent,customer_risk:publicRisk,customer_emotion:publicEmotion};
 const {evaluateToxicAndSentiment}=require('../scripts/api/chat_moderation.js');
 const urgentPetReply='Bạn hãy liên hệ ngay bác sĩ thú y hoặc cơ sở cấp cứu thú y gần nhất. PawPal hiểu lúc này bạn rất lo cho bé. Đừng chờ phản hồi trong chat.';
 const urgentCustomerReply='Bạn hãy gọi cấp cứu y tế tại nơi bạn đang ở hoặc nhờ người ở gần gọi giúp ngay. Đừng chờ phản hồi trong chat.';
@@ -26,14 +28,14 @@ async function requestGemini(apiKey,payload,timeout,{onUsage}={}){
   });
   return response.text();
  };
- if(['customer_intent','customer_risk'].includes(payload.audience)){
-  const classifier=payload.audience==='customer_risk'?publicRisk:publicIntent;
+ if(Object.hasOwn(publicClassifiers,payload.audience)){
+  const classifier=publicClassifiers[payload.audience];
   const model=new GoogleGenerativeAI(apiKey).getGenerativeModel({model:process.env.PAWPAL_COPILOT_MODEL||'gemini-2.5-flash',systemInstruction:classifier.instruction,generationConfig:{maxOutputTokens:220,temperature:0,thinkingConfig:{thinkingBudget:0},responseMimeType:'application/json',responseSchema:classifier.schema}});
   return resultText(await model.generateContent(JSON.stringify({question:payload.question}),{timeout}));
  }
  const publicAudience=payload.audience==='customer';
  const evidenceContract='Trả lời trực tiếp từng phần câu hỏi bằng thông tin có trong nguồn. Nếu nguồn chỉ có lời giới thiệu hoặc thiếu chi tiết để trả lời, nêu rõ phần chưa đủ thông tin; không thay câu trả lời bằng lời hứa “có thể giúp so sánh” hay “có thể hỗ trợ”. Khi so sánh giá, tiện ích hoặc điều kiện, chỉ so sánh mục có dữ liệu và nói rõ mục còn thiếu; không tự suy ra chênh lệch. Giữ đúng đối tượng của quy định: thành viên, khách vãng lai hoặc nhân viên; không áp quy định riêng của một nhóm cho nhóm khác. Nếu nguồn chưa nêu quy định cho nhóm được hỏi, nói rõ chưa có thông tin xác nhận cho nhóm đó.';
- const publicContract=publicAudience?'Trả về đúng JSON gồm reply và understood (boolean). Chỉ đặt understood=true khi hiểu rõ và có thông tin hữu ích từ FAQ. Ngữ cảnh conversation chỉ ghi chủ đề và chi tiết do khách nêu. Dùng nó để hiểu câu hỏi ngắn và trả lời đúng việc đang nói. Nếu khách hỏi bước tiếp theo, nêu bước đó trước. Thông thường dùng 2–4 câu ngắn, không hỏi lại chi tiết đã có. Không tự báo giá, xác nhận tồn hàng, lịch trống, giao dịch hoặc điều kiện ưu đãi. Không dùng lịch sử chat làm bằng chứng đã đặt lịch, tạo đơn hoặc đã xác minh giao dịch. Khi conversation.focus là if_service_stops, trả lời điều xảy ra nếu không thể tiếp tục an toàn. Nếu FAQ nói nhân viên trao đổi với khách về bước tiếp theo, nêu bước đó trước và bỏ phần đánh giá ban đầu. Khi khách kể bé sợ tiếng ồn, ghi nhận bằng một cụm ngắn và tránh nhắc lại nguyên câu khách nhắn. Khi khách hỏi riêng về lúc bé bắt đầu hoảng và FAQ có bước đánh giá, trả lời tối đa hai câu về việc nhân viên đánh giá phản ứng của bé để lựa chọn cách chăm sóc. Dừng ở bước đánh giá, chỉ nêu việc trao đổi với chủ nuôi nếu khách hỏi về trường hợp bé vẫn hoảng hoặc không thể tiếp tục an toàn. Tránh mở đầu bằng “Thương bé” hay gọi bé là “nhát”.':'When drafting, output only the draft body. Do not add the labels Ban nhap AI or Pham vi; the application adds them once.';
+ const publicContract=publicAudience?'Trả về đúng JSON gồm reply và understood (boolean). Chỉ đặt understood=true khi hiểu rõ và có thông tin hữu ích từ FAQ. Ngữ cảnh conversation chỉ ghi chủ đề và chi tiết do khách nêu, cùng gợi ý giọng điệu. Dùng tone_hint để điều chỉnh cách diễn đạt; không khẳng định cảm xúc của khách từ gợi ý này và không thêm lời trấn an chung chung. Dùng nó để hiểu câu hỏi ngắn và trả lời đúng việc đang nói. Nếu khách hỏi bước tiếp theo, nêu bước đó trước. Thông thường dùng 2–4 câu ngắn, không hỏi lại chi tiết đã có. Không tự báo giá, xác nhận tồn hàng, lịch trống, giao dịch hoặc điều kiện ưu đãi. Không dùng lịch sử chat làm bằng chứng đã đặt lịch, tạo đơn hoặc đã xác minh giao dịch. Khi conversation.focus là if_service_stops, trả lời điều xảy ra nếu không thể tiếp tục an toàn. Nếu FAQ nói nhân viên trao đổi với khách về bước tiếp theo, nêu bước đó trước và bỏ phần đánh giá ban đầu. Khi khách kể bé sợ tiếng ồn, ghi nhận bằng một cụm ngắn và tránh nhắc lại nguyên câu khách nhắn. Khi khách hỏi riêng về lúc bé bắt đầu hoảng và FAQ có bước đánh giá, trả lời tối đa hai câu về việc nhân viên đánh giá phản ứng của bé để lựa chọn cách chăm sóc. Dừng ở bước đánh giá, chỉ nêu việc trao đổi với chủ nuôi nếu khách hỏi về trường hợp bé vẫn hoảng hoặc không thể tiếp tục an toàn. Tránh mở đầu bằng “Thương bé” hay gọi bé là “nhát”.':'When drafting, output only the draft body. Do not add the labels Ban nhap AI or Pham vi; the application adds them once.';
  const serviceOptionsStyle=publicAudience&&payload.context?.conversation?.focus==='service_options'
   ? 'Khách hỏi cụ thể về cách xử lý cho bé. Nếu FAQ chỉ nói sẽ đánh giá và trao đổi, giải thích trong một câu rằng cách xử lý tùy phản ứng của bé. Sau đó gợi ý khách hỏi nhân viên một câu cụ thể; với bé sợ máy sấy, ví dụ “Bé nhà mình sợ tiếng máy sấy, bên bạn có thể điều chỉnh bước sấy cho bé không?”. Nếu bé đang làm dịch vụ, gợi ý hỏi nhân viên đang chăm sóc bé. Diễn đạt khả năng điều chỉnh dưới dạng câu hỏi khách cần xác nhận. Tránh “để nhân viên điều chỉnh”, vì khả năng đó chưa được FAQ xác nhận. Không tự nêu kỹ thuật, hứa bỏ hạng mục hoặc hoàn phí. '
   : '';
@@ -46,14 +48,14 @@ function createGenerator({serviceClient,request=requestGemini,environmentKey=()=
  return async(question,context,history,{audience='staff',onDelta,onReset}={})=>{
   const service=serviceClient||createClient(process.env.PAWPAL_ADMIN_SUPABASE_URL,process.env.PAWPAL_ADMIN_SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
   const state=await service.rpc('get_ai_key_pool_state');if(state.error)throw Error('ai_key_pool_unavailable');
-  const payload=sanitizeModelData({question,context,history,audience}),deadline=Date.now()+(audience==='customer_risk'?3400:audience==='customer_intent'?6500:22000);
+  const payload=sanitizeModelData({question,context,history,audience}),deadline=Date.now()+({customer_risk:3400,customer_intent:6500,customer_emotion:1800}[audience]||22000);
   if(!state.data.configured){
    const key=environmentKey();if(!key)throw Error('ai_unconfigured');
    try{const text=await request(key,payload,Math.max(1,deadline-Date.now()),{onDelta,onReset,onUsage});if(typeof text!=='string'||!text.trim()||text.length>16000)throw Error('empty');return text;}
    catch{throw Error('ai_environment_key_unavailable');}
   }
   const excluded=[];
-  for(let attempt=0;attempt<Math.min(audience==='customer_risk'?1:6,Number(state.data.active_count));attempt++){
+  for(let attempt=0;attempt<Math.min(['customer_risk','customer_emotion'].includes(audience)?1:6,Number(state.data.active_count));attempt++){
    if(deadline-Date.now()<500)break;
    const claimed=await service.rpc('claim_ai_api_key',{p_exclude:excluded});if(claimed.error)throw Error('ai_key_pool_unavailable');
    const candidate=claimed.data?.[0];if(!candidate)break;excluded.push(candidate.id);
@@ -85,7 +87,7 @@ function memberCaller(token){
  const url=process.env.PAWPAL_ADMIN_SUPABASE_URL,key=process.env.PAWPAL_ADMIN_SUPABASE_ANON_KEY;if(!url||!key||!token)throw Error('member_config_unavailable');
  return createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:'Bearer '+token}}});
 }
-function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceClient,readAdmission=admission,createMemberCaller=memberCaller,enableIntentUnderstanding=process.env.PAWPAL_PUBLIC_INTENT_AI==='1',enableRiskUnderstanding=process.env.PAWPAL_PUBLIC_RISK_AI==='1',enableSharedPublicRate=process.env.PAWPAL_PUBLIC_SHARED_RATE==='1',enableStoredContext=process.env.PAWPAL_PUBLIC_STORED_CONTEXT==='1'}={}){
+function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceClient,readAdmission=admission,createMemberCaller=memberCaller,enableIntentUnderstanding=process.env.PAWPAL_PUBLIC_INTENT_AI==='1',enableRiskUnderstanding=process.env.PAWPAL_PUBLIC_RISK_AI==='1',enableEmotionUnderstanding=process.env.PAWPAL_PUBLIC_EMOTION_AI==='1',enableSharedPublicRate=process.env.PAWPAL_PUBLIC_SHARED_RATE==='1',enableStoredContext=process.env.PAWPAL_PUBLIC_STORED_CONTEXT==='1'}={}){
  async function staffAnswer(req,res,auth,fail){
   const {caller,staff,user}=auth;let lease=null;
   if(!uuid(staff?.id)||!uuid(user?.id)||!staff.permissions?.includes('work.copilot.use'))return fail(403,'Chưa có quyền dùng trợ lý.');
@@ -299,7 +301,7 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
      ? publicContinuity.findContinuation(question,evaluation,rules.data.recent_questions||[]) : null;
     const urgentHealth=evaluation.riskType==='medical_emergency'||continuation?.topic==='urgent_health';
     const healthConcern=evaluation.riskType==='special_care'||continuation?.topic==='health';
-    const clarifyHealth=!urgentHealth&&!healthConcern&&publicRisk.needsHealthClarification(question,evaluation);
+    const clarifyHealth=!urgentHealth&&publicRisk.needsHealthClarification(evaluation);
     const continuingSupport=publicContinuity.isSupportTopic(continuation?.topic);
     let priorUpsetTurn=false,priorUpsetCount=0;
     if(recentConversation)for(const prev of rules.data.recent_questions||[]){
@@ -334,8 +336,7 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
       else reply+=' PawPal đồng thời chuyển hội thoại sang chờ nhân viên hỗ trợ thông tin về dịch vụ.';
       if(secondarySupport)reply+=supportAfterCare;
      }else if(clarifyHealth){
-      const possibleCurrentRisk=!evaluation.cautionSignals.length||evaluation.cautionSignals.some(signal=>signal.temporality==='current'&&signal.polarity==='uncertain'&&signal.subject==='current_pet');
-      reply=await publicRisk.clarifyHealth(question,enableRiskUnderstanding&&possibleCurrentRisk&&!evaluation.isToxic&&!assets.length?generateReply:null,evaluation.cautionSignals);
+      reply=await publicRisk.clarifyHealth(question,enableRiskUnderstanding&&!evaluation.isToxic&&!assets.length?generateReply:null);
       if(secondarySupport)reply+=supportAfterCare;
       if(membershipRequired)evaluation.shouldHandover=false;
      }else if(needsSupportRequest&&!healthConcern){
@@ -409,6 +410,11 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
      }else{
      const publicCatalog=require('../scripts/api/chat_public_catalog.js'),memberRoute=memberHelp.plan(question,rules.data.recent_questions||[]);
      let publicRoute=memberRoute?null:guestHelp.plan(question,rules.data.recent_questions||[]);
+     let disposition;
+     if(!memberRoute&&!publicRoute){
+      const advice=publicRisk.noncurrentHealthReply(evaluation.cautionSignals);
+      if(advice)publicRoute={reply:advice,understood:true};
+     }
      if(!memberRoute&&(!publicRoute||publicRoute.topic==='clarify')&&publicContext.isPublicFollowup(question)&&conversationState?.active_intents.includes('service_price')&&conversationState.active_topic!=='products'){
       const {pet_type:pet,weight_kg:weight,grooming_service:query}=conversationState.confirmed_facts;
       publicRoute={request:{kind:conversationState.active_topic,...(pet?{pet}:{}),...(weight?{weight}:{}),...(query?{query}:{})},focused:true,compactPricing:Boolean(query&&weight&&pet)};
@@ -417,10 +423,14 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
       let timer;try{
        const raw=await Promise.race([generateReply(question,{},[],{audience:'customer_intent'}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('intent_timeout')),7500);})]);
        const suggestion=publicIntent.planFromModel(raw,question);
-       if(suggestion?.request)publicRoute={request:suggestion.request,focused:true,compactPricing:true,bookingGuidance:suggestion.bookingGuidance};
+       disposition=suggestion?.disposition;
+       if(suggestion?.request)publicRoute={request:suggestion.request,focused:true,compactPricing:true,bookingGuidance:suggestion.bookingGuidance,relatedFaq:suggestion.faq};
+       else if(suggestion?.faq)publicRoute={faq:suggestion.faq,topic:'prepare',bookingGuidance:suggestion.bookingGuidance};
        else if(suggestion?.bookingGuidance)publicRoute={reply:suggestion.bookingGuidance,understood:true};
       }catch{}finally{clearTimeout(timer);}
-      publicRoute??={reply:'Bạn đang muốn xem giá tắm cắt tỉa, khách sạn hay đưa đón cho bé?',understood:false};
+     }
+     if(!memberRoute&&(!publicRoute||publicRoute.topic==='clarify')&&publicIntent.needsPriceScope(question)){
+      publicRoute={reply:'Bạn muốn xem giá dịch vụ nào hoặc sản phẩm nào? Cho PawPal tên hoặc nhu cầu để mình tra đúng nhé.',understood:false};
      }
      if(publicRoute?.request?.kind==='grooming'&&!publicRoute.bookingGuidance&&conversationState?.active_intents.includes('service_price')&&publicContext.isPublicFollowup(question)){
       const current=publicContext.publicFacts(question);
@@ -453,6 +463,12 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
       const advice=await service.rpc('read_public_guest_advice',{p_request:publicRoute.request});if(advice.error)throw advice.error;
       ({reply,understood}=guestHelp.format(advice.data,publicRoute));
       if(publicRoute.bookingGuidance&&publicRoute.request.kind!=='grooming')reply+='\n\n'+publicRoute.bookingGuidance;
+      if(publicRoute.relatedFaq){
+       const context=await searchPublicContext(service,c.id,publicRoute.relatedFaq);
+       const preparation=guestHelp.faqReply({faq:publicRoute.relatedFaq,topic:'prepare'},context.faq);
+       reply+='\n\n'+(preparation?.reply||'PawPal chưa có thông tin xác nhận về những gì cần chuẩn bị.');
+       understood=understood&&Boolean(preparation);
+      }
      }else if(publicRoute&&!publicRoute.faq){
       if(publicRoute.reply)({reply,understood}=publicRoute);
       else{const catalog=await service.rpc('read_public_chat_catalog',{p_kind:publicRoute.kind,p_query:publicRoute.query});if(catalog.error)throw catalog.error;({reply,understood}=publicCatalog.format(catalog.data,publicRoute));}
@@ -474,10 +490,14 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
      else if(context.incomplete&&usableFaq.length===0){
       reply='Mình chưa có đủ thông tin để tư vấn chính xác cho yêu cầu này. Bạn cho mình biết dịch vụ quan tâm và nhu cầu của bé, hoặc chọn Gặp chuyên viên để được hỗ trợ thêm nhé.';understood=false;
      }else if(context.faq.length===0){
-      reply='PawPal chưa có đủ thông tin xác nhận cho câu hỏi này. Bạn có thể nói rõ dịch vụ hoặc sản phẩm cần tìm, hoặc chọn gặp nhân viên để được hỗ trợ.';understood=false;
+      reply=disposition==='out_of_scope'?'PawPal có thể hỗ trợ về sản phẩm, dịch vụ và các giao dịch tại PawPal. Bạn đang cần tìm thông tin nào trong các mục này?':
+       'PawPal chưa có đủ thông tin xác nhận cho câu hỏi này. Bạn có thể nói rõ dịch vụ hoặc sản phẩm cần tìm, hoặc chọn gặp nhân viên để được hỗ trợ.';
+      understood=false;
      }else{
      conversationState??=publicContext.buildSafeConversationContext(question,context.recent.filter(m=>m.sender_type===(customer?'customer':'guest')).map(m=>m.content),{recentConversation,emotion:evaluation.emotion.labels,status:c.status});
-     const safeContext=conversationState;
+     const emotionTone=enableEmotionUnderstanding&&!evaluation.isToxic&&evaluation.riskType==='none'&&publicEmotion.canClassify(question,evaluation.emotion.labels)
+      ?await publicEmotion.inferTone(question,generateReply):null;
+     const safeContext=emotionTone?{...conversationState,tone_hint:emotionTone}:conversationState;
      let timer;try{
       const generated=await Promise.race([generateReply(question,{thongTinPawpal:usableFaq.map(r=>({question:r.question,answer:r.answer})),...(safeContext?{conversation:safeContext}:{})},[],{audience:'customer'}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('ai_timeout')),25000);})]);
       const parsed=understanding.parseCustomerReply(generated);

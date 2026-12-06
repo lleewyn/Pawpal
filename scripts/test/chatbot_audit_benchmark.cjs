@@ -68,7 +68,7 @@ function legacyEmotion(result) {
 function predict(question, evaluate, legacy) {
     const result = evaluate(question, [], rules);
     const safety = result.riskType === 'medical_emergency' ? 'current'
-        : !legacy && needsHealthClarification(question, result) ? 'caution' : 'none';
+        : !legacy && needsHealthClarification(result) ? 'caution' : 'none';
     return {
         emotion: legacy ? legacyEmotion(result) : result.emotion.labels,
         safety: [safety],

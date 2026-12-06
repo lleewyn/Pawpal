@@ -14,7 +14,7 @@ function parseCustomerReply(value){
     // Amounts, live availability and completed operations are rendered by trusted business rules.
     const normalized=fold(reply);
     if(/\d[\d.,]*\s*(?:đồng|đ|vnd|₫|k\b|nghìn|ngàn|triệu)/iu.test(reply)||
-        /\b(?:da (?:dat lich|tao don|xac nhan lich|hoan tien|cong diem|tao yeu cau|chuyen hoi thoai)|(?:lich|phong|khung gio) (?:dang )?con trong|(?:san pham|mat hang) (?:dang )?con hang)\b/.test(normalized.replace(/\b(?:chua|khong) (?:da )?xac nhan\b[^.!?]*/g,'')))return invalid;
+        /\b(?:da (?:dat lich|tao don|xac nhan lich|hoan tien|cong diem|tao yeu cau|chuyen hoi thoai)|(?:lich|phong|khung gio) (?:dang )?con trong|(?:san pham|mat hang) (?:dang )?con hang)\b/.test(normalized.replace(/\b(?:chua|khong) xac nhan (?:duoc )?(?:(?:lich|phong|khung gio) (?:dang )?con trong|(?:san pham|mat hang) (?:dang )?con hang)\b/g,'')))return invalid;
     return {reply,understood:parsed.understood};
 }
 function isUnclearInput(question){return !/[\p{L}\p{N}]/u.test(String(question||''));}

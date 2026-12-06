@@ -2,6 +2,7 @@
 
 const {evaluateToxicAndSentiment}=require('./chat_moderation.js');
 const {needsSupportRequest}=require('./chat_support_boundary.js');
+const {publicFacts}=require('./chat_public_context.js');
 const fold=text=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/\s+/g,' ').trim();
 const clock='(?:[01]?\\d|2[0-3])(?:\\s*(?:giờ|h)(?:\\s*[0-5]\\d(?:\\s*phút)?)?|:[0-5]\\d)(?:\\s+(?:sáng|trưa|chiều|tối))?';
 const statedTime=new RegExp('(?:^|\\s)(?:lúc|vào(?: lúc)?|khoảng|tầm)\\s+('+clock+')(?![\\p{L}\\p{N}])','iu');
@@ -9,6 +10,8 @@ const standaloneTime=new RegExp('^(?:(?:lúc|vào(?: lúc)?|khoảng|tầm)\\s+)
 const paymentTime=question=>(question.trim().match(statedTime)||question.trim().match(standaloneTime))?.[1];
 const sameOrder=question=>/\bcung mot don\b/.test(fold(question));
 const differentTransaction=q=>/\b(?:don(?: hang)?|giao dich|khoan (?:tien|thanh toan)) khac\b/.test(q);
+const timingQuestion=/\b(?:bao lau (?:(?:moi|thi) )?(?:co ket qua|duoc xu ly|duoc ho tro)|khi nao (?:co ket qua|duoc xu ly))/;
+const billingReference=/\b(?:khoan bi tru|bi tru tien|thanh toan hai lan|giao dich vua noi|vu tru tien)\b/;
 const vomitingPattern=/^(?:be|cun|meo|cho)(?: nha (?:minh|toi|em))? (?:(?:co|vua|da|bi|van) )?non\b(?! (?:khong|chua)\b)(?: (mot|hai|ba|[1-9]\d?) lan\b)?/;
 const notEatingPattern=/\b(?:chua chiu an|chua an|van bo an|van bieng an|van chua chiu an)\b/;
 
@@ -21,7 +24,8 @@ function followupKind(question,evaluation){
  if(q.length>220)return null;
  if(/\b(?:da|vua) (?:gui|tao) (?:yeu cau|phieu)\b/.test(q)||/^(?:minh |toi |em )?da gui roi[.?!\s]*$/.test(q))return 'request_sent';
  if(/\b(?:da|vua) co (?:anh giao dich|anh minh chung|bien lai)|\b(?:gui|them) minh chung (?:o dau|the nao)/.test(q))return 'evidence';
- if(/^(?:(?:vay|the) )?(?:bao lau (?:(?:moi|thi) )?(?:co ket qua|duoc xu ly|duoc ho tro)|khi nao (?:co ket qua|duoc xu ly))/.test(q))return 'timing';
+ if(timingQuestion.exec(q)?.index===0||/^(?:vay|the) /.test(q)&&timingQuestion.exec(q)?.index===4||
+    billingReference.test(q)&&timingQuestion.test(q))return 'timing';
  if(/^(?:be|cun|meo|cho) .*\b(?:non|chua chiu an|chua an|van met|van bo an|van bieng an)\b/.test(q))return 'health_update';
  if(/^(?:(?:minh|toi|em) )?(?:(?:van|dang) )?(?:(?:rat|qua) )?(?:buc xuc|buc minh|buc|tuc gian|tuc)(?: (?:lam|qua))?[.?!\s]*$/.test(q))return 'frustration';
  if(/^(?:(?:vay|the) )?(?:(?:minh|toi|em) (?:van (?:rat )?lo|lo qua|lo qua di|so qua)|(?:minh |toi |em )?nen lam gi (?:bay gio|tiep theo)|(?:minh |toi |em )?nen noi gi voi bac si)[.?!\s]*$/.test(q))return 'concern';
@@ -52,7 +56,15 @@ function continuesTopic(kind,topic){
 
 function findContinuation(question,evaluation,recent){
  const currentTopic=topicFor(question,evaluation), kind=followupKind(question,evaluation);
- if(!currentTopic&&!kind||currentTopic==='billing'&&differentTransaction(fold(question)))return null;
+ const q=fold(question);
+ if(!currentTopic&&!kind||differentTransaction(q))return null;
+ // A customer can return to billing after discussing the pet, provided they name that issue.
+ if(kind==='timing'&&billingReference.test(q)&&(!currentTopic||currentTopic==='billing'||currentTopic==='support')){
+  const priorBilling=recent.find(text=>evaluateToxicAndSentiment(text).riskSignals.some(signal=>signal.category==='billing_dispute'));
+  if(priorBilling)return {topic:'billing',kind,questions:[priorBilling],requestSent:false};
+ }
+ const pet=isHealthTopic(currentTopic)?publicFacts(question):null;
+ if(pet?.newPet||pet?.petConflict)return null;
  const pending=[];
  for(const [index,text] of recent.entries()){
   const previousEvaluation=evaluateToxicAndSentiment(text);
@@ -61,6 +73,10 @@ function findContinuation(question,evaluation,recent){
    if(pending.some(item=>!continuesTopic(item,previousTopic)))return null;
    const sameTopic=currentTopic===previousTopic&&(!isSupportTopic(currentTopic)||kind||fold(question)===fold(text));
    const sameHealthThread=isHealthTopic(currentTopic)&&isHealthTopic(previousTopic);
+   if(sameHealthThread){
+    const previousPet=publicFacts(text);
+    if(previousPet.petConflict||pet.pet&&previousPet.pet&&pet.pet!==previousPet.pet)return null;
+   }
    const genericSupportFollowup=currentTopic==='support'&&isSupportTopic(previousTopic)&&continuesTopic(kind,previousTopic);
    if(sameTopic||sameHealthThread||genericSupportFollowup||!currentTopic&&continuesTopic(kind,previousTopic)){
     const questions=recent.slice(0,index+1);

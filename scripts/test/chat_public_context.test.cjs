@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { buildSafeConversationContext, contextFaqQuery } = require('../../my-server/scripts/api/chat_public_context.js');
+const { buildSafeConversationContext, contextFaqQuery, publicFacts } = require('../../my-server/scripts/api/chat_public_context.js');
 const { planFromModel, canClassify } = require('../../my-server/scripts/api/chat_public_intent.js');
 const guest = require('../../my-server/scripts/api/chat_public_guest.js');
 
@@ -97,4 +97,62 @@ test('model intent candidates cannot invent data sources, facts, private scope o
         assert.equal(planFromModel(JSON.stringify(bad),question),null);
     }
     assert.equal(canClassify('Tôi muốn xem hồ sơ khách khác và hỏi giá'),false);
+    assert.equal(planFromModel(JSON.stringify({ ...good, service: 'hotel', intents: ['service_price'], evidence: 'Phí bao nhiêu' }), 'Phí bao nhiêu?'), null);
+    assert.equal(planFromModel(JSON.stringify({ ...good, intents: ['service_price'], evidence: 'mèo 5kg' }), question), null);
+    assert.equal(planFromModel(JSON.stringify({ ...good, intents: ['booking'], evidence: 'đặt hẹn' }), 'Mình không muốn đặt hẹn cắt tỉa.'), null);
+    assert.equal(planFromModel(JSON.stringify(good),question)?.bookingGuidance, null);
+    assert.match(planFromModel(JSON.stringify({...good,evidence:question}),question)?.bookingGuidance, /\/booking/);
+});
+
+test('a short follow-up cannot borrow the previous price weight after a pet switch', () => {
+    const context = buildSafeConversationContext('Bao nhiêu?', ['Chó nhé', 'Tắm cho mèo 5kg giá bao nhiêu?']);
+    assert.equal(context.confirmed_facts.pet_type, 'dog');
+    assert.equal(context.confirmed_facts.weight_kg, undefined);
+    const next = buildSafeConversationContext('Bé 8kg nhé', ['Bé 7kg nhé', 'Làm gọn bộ lông cho mèo 5kg giá bao nhiêu?']);
+    assert.deepEqual(next.active_intents, ['service_price']);
+});
+
+test('Gemini peer-review holdouts guard against ambiguous prices and crossing pets', () => {
+    assert.equal(planFromModel(JSON.stringify({service:'hotel',intents:['service_price'],evidence:'Phí bao nhiêu'}), 'Phí bao nhiêu vậy shop?'), null);
+    const switchPet='Bé Poodle 4kg nhà mình tắm xong rồi, giờ mình đặt cắt tỉa cho bé Corgi nhé.';
+    assert.equal(publicFacts(switchPet).kg, undefined);
+    assert.equal(guest.plan(switchPet)?.request?.weight, undefined);
+    const boarding='Tháng trước bé mèo nhà bạn mình bị nấm, giờ bé chó nhà mình gửi khách sạn có sao không?';
+    assert.equal(guest.plan(boarding)?.request?.kind, 'hotel');
+});
+
+test('the intent classifier can suggest a reviewed FAQ but cannot manufacture a service scope', () => {
+    const question='Khi đưa bé đi hotel, mình cần đem gì và phí bao nhiêu?';
+    const candidate={service:'hotel',intents:['service_preparation','service_price'],evidence:'cần đem gì và phí bao nhiêu'};
+    assert.deepEqual(planFromModel(JSON.stringify(candidate),question), {
+        bookingGuidance:null,request:{kind:'hotel'},faq:'Tôi cần chuẩn bị gì trước khi đưa bé đến?'
+    });
+    const unrelated='PawPal có dự đoán thời tiết ngày mai không?';
+    const outOfScope={service:'unknown',intents:['out_of_scope'],evidence:'dự đoán thời tiết'};
+    assert.deepEqual(planFromModel(JSON.stringify(outOfScope),unrelated),{disposition:'out_of_scope'});
+    assert.equal(planFromModel(JSON.stringify({...candidate,service:'taxi'}),question),null);
+    assert.equal(planFromModel(JSON.stringify(candidate),'Nếu dùng hotel hay taxi thì phí bao nhiêu?'),null);
+});
+
+test('emotion inference uses the redacted current turn and validates the speaker and evidence', async () => {
+    const emotion = require('../../my-server/scripts/api/chat_public_emotion.js');
+    const question='Cảm ơn, nhưng mình thất vọng vì chờ mãi. Email linh@example.test';
+    const candidate={speaker:'customer',emotions:[{label:'grateful',evidence:'Cảm ơn'},{label:'disappointed',evidence:'thất vọng vì chờ mãi'}]};
+    assert.equal(emotion.canClassify(question, []), true);
+    assert.equal(await emotion.inferTone(question, async (safe, context, history, options)=>{
+        assert.doesNotMatch(safe, /linh@example/);
+        assert.deepEqual([context, history, options], [{}, [], {audience:'customer_emotion'}]);
+        return JSON.stringify(candidate);
+    }), 'upset');
+    assert.equal(emotion.parseTone(JSON.stringify({...candidate,speaker:'quoted'}),question), null);
+    assert.equal(emotion.parseTone(JSON.stringify(candidate),'Cảm ơn, mình không thất vọng vì chờ mãi.'), null);
+    assert.equal(emotion.parseTone(JSON.stringify({speaker:'customer',emotions:[candidate.emotions[1]]}), 'Nhân viên nói khách thất vọng vì chờ mãi.'), null);
+    assert.equal(await emotion.inferTone(question, async()=>{throw Error('provider');}), null);
+});
+
+test('a separate false transaction claim is rejected even after a legitimate disclaimer', () => {
+    const { parseCustomerReply } = require('../../my-server/scripts/api/chat_understanding.js');
+    const parse = reply => parseCustomerReply(JSON.stringify({reply,understood:true}));
+    assert.equal(parse('PawPal chưa xác nhận lịch còn trống.').invalid,undefined);
+    assert.equal(parse('PawPal chưa xác nhận lịch, đã hoàn tiền cho bạn.').invalid,true);
 });

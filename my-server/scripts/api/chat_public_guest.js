@@ -34,9 +34,14 @@ function plan(question,recent=[]){
   if(/san pham|\bsku\b|sua tam|\bhat\b|thuc an|pate|snack/.test(oldQ)||catalog.plan(text)?.kind==='product'){previous=text;break;}
   if(k){if(/con hang|con size|het hang/.test(q)){trail.length=0;break;}kind=k;previous=text;break;}
   if(!isFollowup(text)){trail.length=0;break;}}
- const currentPet=petOf(question),previousPet=trail.map(petOf).find(Boolean);
- const w=measure(question,'kg',200)||((!currentPet||!previousPet||currentPet===previousPet)?trail.map(t=>measure(t,'kg',200)).find(Boolean):null),distance=measure(question,'km',1000)||trail.map(t=>measure(t,'km',1000)).find(Boolean);
- const pet=currentPet||previousPet;
+ const facts=publicFacts(question),priorPets=trail.map(text=>({...publicFacts(text),pet:petOf(text)}));
+ const reset=priorPets.findIndex(item=>item.newPet);
+ const petHistory=facts.newPet?[]:reset<0?priorPets:priorPets.slice(0,reset+1);
+ const pet=(facts.newPet?facts.pet:petOf(question))||petHistory.find(item=>item.pet)?.pet;
+ const petBoundary=petHistory.findIndex(item=>item.petConflict||item.pet&&item.pet!==pet);
+ const petTrail=petBoundary<0?petHistory:petHistory.slice(0,petBoundary).filter(item=>item.pet===pet);
+ const weightFacts=[facts,...petTrail].find(item=>item.kg||item.weightConflict);
+ const w=weightFacts?.kg,distance=measure(question,'km',1000)||trail.map(t=>measure(t,'km',1000)).find(Boolean);
  if(/dia chi.*khach|so dien thoai.*(?:nhan vien|admin)/.test(q)&&!policy)return {reply:'Mình không cung cấp địa chỉ hoặc số điện thoại cá nhân của khách/nhân viên. Bạn có thể hỏi thông tin liên hệ chung của cửa hàng hoặc chọn Gặp chuyên viên.',understood:false,topic:'private'};
  const storeContact=/dia chi|hotline|so dien thoai cua hang|lien he|mo cua|dong cua|gio lam viec|gio phuc vu|hoat dong.*gio|(?:pawpal|cua hang|tiem) (?:nam )?o dau/.test(q);
  if((storeContact||/^(?:o dau|may gio)[?!.]*$/.test(q))&&!/thoi luong|mat.*gio|bao nhieu phut/.test(q)&&(!kind||/cua hang|mo cua|dong cua|gio lam viec/.test(q)))return advice('store');
@@ -63,6 +68,7 @@ function plan(question,recent=[]){
  }
  if(multiplePets)return faq('Tôi có thể đặt lịch cho nhiều bé không?','booking');
  const sizing=publicFacts(question);
+ if(kind==='grooming'&&sizing.petConflict)return {reply:'Bạn muốn PawPal tra giá cho bé chó hay bé mèo trước? Bạn cho mình cân nặng của bé đó nhé.',understood:false,topic:'clarify'};
  if((kind==='grooming'||sizing.topic==='grooming')&&sizing.weightConflict)return {reply:'Bạn xác nhận cân nặng hiện tại của bé giúp PawPal nhé, để mình tra đúng mức giá.',understood:false};
  if(/goi chinh|dich vu.*kem|nhieu dich vu/.test(q))return faq('Tôi có thể sử dụng nhiều dịch vụ cho bé cùng lúc không?','booking');
  if(/dat lich|dat phong|dat o dau|cach dat|dat nhu the nao/.test(q)&&!/gia|bao nhieu|so sanh/.test(q))return faq('Đặt lịch PawPal như thế nào?','booking');

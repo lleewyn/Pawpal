@@ -8,6 +8,7 @@ const privateTopic=/\b(?:so du|ho so|mat khau|ma otp|so tai khoan|doanh thu|don 
 const asksForOptions=/^(?:(?:vay|the)[, ]+)?(?:phuong an (?:tiep theo|nao|khac)|co (?:cach|lua chon) nao khac|cu the (?:la sao|la gi|lam the nao))\b/;
 const priceQuestion=/\b(?:gia|phi|bao nhieu|chi phi)\b/;
 const trimQuestion=/\b(?:cat tia|tia long|lam gon (?:bo )?long)\b/;
+const newPet=/\b(?:be (?:khac|thu (?:hai|ba|tu))|(?:gio|bay gio|con) (?:minh |toi |em )?(?:muon )?(?:dat |hoi |tu van )?[^,.!?;]{0,35}\bcho be)\b/;
 
 function isPublicFollowup(question){
     const q=fold(question);
@@ -18,24 +19,29 @@ function isPublicFollowup(question){
 
 function publicFacts(question){
     const q=fold(question);
-    const weights=[...new Set(Array.from(q.matchAll(/\b(\d{1,3}(?:[.,]\d{1,2})?)\s*kg\b/g),m=>Number(m[1].replace(',','.'))).filter(kg=>kg>0&&kg<=200))];
+    const handover=newPet.exec(q);
+    const petDetails=handover?q.slice(handover.index):q;
+    const weights=[...new Set(Array.from(petDetails.matchAll(/\b(\d{1,3}(?:[.,]\d{1,2})?)\s*kg\b/g),m=>Number(m[1].replace(',','.'))).filter(kg=>kg>0&&kg<=200))];
     const serviceText=q.replace(/\b(?:tam su|tam trang|an tam|yen tam|quan tam)\b/g,'');
     const trim=trimQuestion.test(serviceText), bath=/\btam\b/.test(serviceText);
-    const topic=Object.keys(topics).find(name=>topics[name].test(serviceText))||(trim?'grooming':undefined);
-    const isCat=/\b(?:meo|cat)\b/.test(q.replace(/\bcat tia\b/g,'')),isDog=/chó|cún/iu.test(question)||/\b(?:cun|dog|cho con|cho lon|cho nho)\b/.test(q);
+    const matchedTopics=Object.keys(topics).filter(name=>topics[name].test(serviceText)||(name==='grooming'&&trim));
+    const topic=matchedTopics[0];
+    const isCat=/\b(?:meo|cat)\b/.test(petDetails.replace(/\bcat tia\b/g,''));
+    const isDog=/\b(?:cun|dog|cho con|cho lon|cho nho)\b/.test(petDetails)||!handover&&/chó|cún/iu.test(question);
     const concern=/\b(?:so tieng may say|so may say|so tieng on)\b/.test(q)?'dryer_anxiety':/\b(?:nhut nhat|so stress|khong hop tac|lan dau di spa)\b/.test(q)?'handling_anxiety':undefined;
-    return {topic:concern&&!topic?'grooming':topic,pet:isCat!==isDog?(isCat?'cat':'dog'):undefined,
+    return {topic:concern&&!topic?'grooming':topic,topicConflict:matchedTopics.length>1,petConflict:isCat&&isDog,newPet:Boolean(handover),pet:isCat!==isDog?(isCat?'cat':'dog'):undefined,
         kg:weights.length===1?weights[0]:undefined,weightConflict:weights.length>1,concern,asksPrice:priceQuestion.test(q),
         groomingService:topic==='grooming'&&trim!==bath?(trim?'cắt tỉa':'tắm'):undefined};
 }
 
 function buildSafeConversationContext(question,recent=[],{recentConversation=true,emotion=[],status,stored}={}){
     const q=fold(question),current=publicFacts(question),previous=[];
+    if(current.topicConflict||current.petConflict)return null;
     let oldestIsFollowup=true;
     if(recentConversation&&isPublicFollowup(question))for(const text of recent.slice(0,4)){
         if(typeof text!=='string'||privateTopic.test(fold(text))){oldestIsFollowup=false;break;}
         const facts=publicFacts(text);
-        if(current.topic&&facts.topic&&current.topic!==facts.topic){oldestIsFollowup=false;break;}
+        if(facts.topicConflict||facts.petConflict||current.topic&&facts.topic&&current.topic!==facts.topic){oldestIsFollowup=false;break;}
         previous.push(facts);
         if(facts.topic||!isPublicFollowup(text)){oldestIsFollowup=false;break;}
     }
@@ -47,11 +53,15 @@ function buildSafeConversationContext(question,recent=[],{recentConversation=tru
     const sources=[current,...previous];
     const activeTopic=sources.find(facts=>facts.topic)?.topic;
     if(!activeTopic)return null;
-    const pet=sources.find(facts=>facts.pet)?.pet;
     // On a species change the previous pet's weight must not be carried over.
-    const petChanged=current.pet&&previous.some(facts=>facts.pet&&facts.pet!==current.pet);
-    const kg=current.kg||(!petChanged&&!current.weightConflict?previous.find(facts=>facts.kg&&(!pet||!facts.pet||facts.pet===pet))?.kg:undefined);
-    const concern=petChanged?current.concern:sources.find(facts=>facts.concern)?.concern;
+    const reset=sources.findIndex(facts=>facts.newPet);
+    const petRun=reset<0?sources:sources.slice(0,reset+1);
+    const pet=petRun.find(facts=>facts.pet)?.pet;
+    const petBoundary=petRun.findIndex(facts=>facts.pet&&facts.pet!==pet);
+    const petSources=petBoundary<0?petRun:petRun.slice(0,petBoundary).filter(facts=>facts===current||facts.pet===pet);
+    const weightSource=petSources.find(facts=>facts.kg||facts.weightConflict);
+    const kg=weightSource?.kg;
+    const concern=petSources.find(facts=>facts.concern)?.concern;
     const intents=[];
     if(/\b(?:dat lich|dat phong)\b/.test(q))intents.push('booking');
     if(current.asksPrice||(current.kg||current.pet)&&!current.concern&&previous.some(facts=>facts.asksPrice))intents.push('service_price');

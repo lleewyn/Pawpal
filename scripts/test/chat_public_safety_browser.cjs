@@ -14,6 +14,8 @@ const output = path.resolve(process.env.PAWPAL_CHAT_SCREENSHOTS || 'artifacts/ch
 const clientRoot = path.resolve(__dirname, '../../my-client');
 const testToken = 'pawpal-browser-member';
 const brokenOutputTest = 'Quy định chung chưa phân loại';
+const ambiguousPrice = 'Phí bao nhiêu vậy shop?';
+const mixedEmotion = 'Cảm ơn shop, nhưng phần giải thích hơi khó hiểu. PawPal tư vấn quy trình chung được không?';
 const live = process.argv.includes('--live');
 const spaFollowupOnly = process.argv.includes('--spa-followup');
 const followupEvidenceOnly = process.argv.includes('--followup-evidence');
@@ -105,7 +107,7 @@ function testService(sources) {
                 return { data: { ...rules, recent_questions } };
             }
             if (name === 'search_public_chat_context') {
-                const faq = sources ? sources.search(args.p_question) : args.p_question === brokenOutputTest ?
+                const faq = sources ? sources.search(args.p_question) : [brokenOutputTest, mixedEmotion].includes(args.p_question) ?
                     [{ question: 'Quy định chung', answer: 'PawPal cung cấp thông tin công khai.', complete: true }] : [];
                 return { data: { faq, recent: chat.messages.slice(0, 8), incomplete: false } };
             }
@@ -162,7 +164,24 @@ async function main() {
     const sources = live ? await liveSources() : null;
     const app = express();
     app.use(express.json());
-    app.post('/api/admin-chat', createHandler({ serviceClient: testService(sources), enableIntentUnderstanding: live&&!riskPilot, enableRiskUnderstanding: live&&riskPilot, generateReply: sources?.generate || (async question => {
+    const syntheticModelCalls = [];
+    app.post('/api/admin-chat', createHandler({ serviceClient: testService(sources), enableIntentUnderstanding: !riskPilot, enableRiskUnderstanding: live&&riskPilot, enableEmotionUnderstanding: !live, generateReply: sources?.generate || (async (question, context, history, { audience }) => {
+        if (question === ambiguousPrice && audience === 'customer_intent') {
+            syntheticModelCalls.push(audience);
+            return JSON.stringify({ service: 'hotel', intents: ['service_price'], evidence: 'Phí bao nhiêu' });
+        }
+        if (question === mixedEmotion) {
+            syntheticModelCalls.push(audience);
+            assert.deepEqual(history, []);
+            if (audience === 'customer_emotion') {
+                assert.deepEqual(context, {});
+                return JSON.stringify({ speaker: 'customer', emotions: [{ label: 'grateful', evidence: 'Cảm ơn shop' }, { label: 'frustrated', evidence: 'phần giải thích hơi khó hiểu' }] });
+            }
+            if (audience === 'customer_intent') return JSON.stringify({ service: 'unknown', intents: ['unknown'], evidence: 'tư vấn quy trình chung' });
+            assert.equal(audience, 'customer');
+            assert.equal(context.conversation.tone_hint, 'upset');
+            return JSON.stringify({ reply: 'Cảm ơn bạn đã góp ý. Mình có thể hướng dẫn từng bước. Bạn đang vướng ở bước nào?', understood: false });
+        }
         assert.equal(question, brokenOutputTest);
         return '{"reply":"PawPal đã đặt lịch với giá 900.000 đ."';
     }) }));
@@ -297,10 +316,26 @@ async function main() {
         await triage.screenshot({ path: path.join(output, '01-phan-biet-cap-cuu.png') });
 
         const question = await openChat();
-        await send(question, 'Nếu bé khó thở thì sao?', /có đang xảy ra với bé lúc này không/);
+        const hypothetical = await send(question, 'Nếu bé khó thở thì sao?', /Nếu dấu hiệu đó xảy ra/);
+        assert.doesNotMatch(await hypothetical.innerText(), /có đang xảy ra với bé lúc này không/);
         assert.notEqual(await question.locator('#fabChatStatus').innerText(), 'Đang chờ nhân viên');
+        const otherPet = await send(question, 'Mèo nhà hàng xóm đang khó thở, bé nhà mình vẫn bình thường. PawPal bán gì?', /Bạn cần thức ăn/);
+        assert.doesNotMatch(await otherPet.innerText(), /cấp cứu|có đang xảy ra/);
+        await question.locator('#fabChatPanel').screenshot({ path: path.join(output, '06-gia-dinh-va-thu-cung-khac.png'), animations: 'disabled' });
         const personalEmergency = await send(question, 'Tôi đang khó thở.', /gọi cấp cứu y tế/);
         assert.doesNotMatch(await personalEmergency.innerText(), /bác sĩ thú y/);
+
+        const price = await openChat();
+        const priceReply = await send(price, ambiguousPrice, /Bạn muốn xem giá dịch vụ nào hoặc sản phẩm nào/);
+        assert.doesNotMatch(await priceReply.innerText(), /hotel|khách sạn|\d+ đ/i);
+        assert.deepEqual(syntheticModelCalls, ['customer_intent']);
+        await price.locator('#fabChatPanel').screenshot({ path: path.join(output, '07-hoi-ro-dich-vu-khi-hoi-gia.png'), animations: 'disabled' });
+
+        const emotion = await openChat({ mobile: true });
+        await send(emotion, mixedEmotion, /Cảm ơn bạn đã góp ý/);
+        assert.deepEqual(syntheticModelCalls.slice(1), ['customer_intent', 'customer_emotion', 'customer']);
+        assert.notEqual(await emotion.locator('#fabChatStatus').innerText(), 'Đang chờ nhân viên');
+        await emotion.locator('#fabChatPanel').screenshot({ path: path.join(output, '08-phan-hoi-gop-y-tren-di-dong.png'), animations: 'disabled' });
 
         const followup = await openChat({ mobile: true });
         await followup.locator('#fabSupportToggleBtn').click();
@@ -330,7 +365,7 @@ async function main() {
         assert.doesNotMatch(await guard.locator('#fabChatMessages').innerText(), /900\.000|PawPal đã đặt lịch/);
         assert.equal(await guard.locator('#fabStreamPreview').count(), 0);
         await guard.screenshot({ path: path.join(output, '05-loi-model-giao-dien.png') });
-        console.log(`PASS actual PawPal UI and gateway: 6 screenshots in ${output}`);
+        console.log(`PASS actual PawPal UI and gateway: 9 screenshots in ${output}`);
     } finally {
         await browser?.close();
         await new Promise(resolve => server.close(resolve));

@@ -12,6 +12,7 @@ test('health evidence distinguishes current, negated, past and hypothetical symp
         ['Bé không khó thở', 'negated', 'current'],
         ['Bác sĩ nói bé không có dấu hiệu khó thở', 'negated', 'current'],
         ['Bé từng khó thở hôm qua, giờ ổn', 'present', 'past'],
+        ['Hôm qua bé đang khó thở', 'present', 'past'],
         ['Bé khó thở, giờ đã hết rồi', 'present', 'past'],
         ['Nếu bé khó thở thì sao?', 'present', 'hypothetical'],
         ['Bé không khó thở hay co giật', 'negated', 'current'],
@@ -31,6 +32,22 @@ test('health evidence distinguishes current, negated, past and hypothetical symp
         assert.equal(result.riskSeverity, 'critical', text);
         assert.ok(result.healthSignals.some(signal => signal.polarity === 'present' && signal.temporality === 'current' && signal.evidence), text);
     }
+});
+
+test('a new pet health report does not inherit the previous pet emergency', () => {
+    const { findContinuation } = require('../../my-server/scripts/api/chat_public_continuity.js');
+    const now = 'Bé chó đang bỏ ăn.';
+    assert.equal(findContinuation(now, evaluate(now), ['Bé mèo đang khó thở.']), null);
+    const clarification = 'Giờ sao?';
+    assert.equal(findContinuation(clarification, evaluate(clarification), ['Bé mèo đang khó thở.'])?.topic, 'urgent_health');
+});
+
+test('Gemini final review holdout keeps a routine request after a denied emergency', () => {
+    const denied = evaluate('Không phải cấp cứu, chỉ hỏi giá tắm cho bé.');
+    assert.equal(denied.riskType,'none');
+    assert.equal(denied.shouldHandover,false);
+    const ongoing = evaluate('Không phải cấp cứu, nhưng bé đang khó thở.');
+    assert.equal(ongoing.riskType,'medical_emergency');
 });
 
 test('one handoff intent respects negation, conditions and independent emergencies', () => {
@@ -76,7 +93,7 @@ test('an indirect uncertain symptom uses bounded clarification while an independ
     const { clarifyHealth, needsHealthClarification, parseRiskCandidate } = require('../../my-server/scripts/api/chat_public_risk.js');
     const question = 'Mình không rõ bé có phải gắng sức để hít vào không. Email linh@example.test';
     const result = evaluate(question);
-    assert.equal(needsHealthClarification(question, result), true);
+    assert.equal(needsHealthClarification(result), true);
     const candidate = { family: 'breathing', polarity: 'uncertain', time: 'current', subject: 'pet', evidence: 'gắng sức để hít vào' };
     const calls = [];
     const reply = await clarifyHealth(question, async (...args) => { calls.push(args); return JSON.stringify(candidate); });
@@ -90,11 +107,24 @@ test('an indirect uncertain symptom uses bounded clarification while an independ
     assert.equal(parseRiskCandidate(JSON.stringify({...candidate, action:'handoff'}), question), null);
     assert.match(await clarifyHealth(question, async () => { throw Error('provider'); }), /liên hệ ngay.*thú y/);
     for (const text of ['Bé không khó thở, nhưng đang thở gấp', 'Bé thở không ra hơi', 'Không cần chuyển nhân viên, chỉ hỏi giá']) {
-        assert.equal(needsHealthClarification(text, evaluate(text)), false, text);
+        assert.equal(needsHealthClarification(evaluate(text)), false, text);
     }
     const neighbor = evaluate('Mèo nhà hàng xóm thở không ra hơi, bé nhà tôi vẫn bình thường');
     assert.equal(neighbor.riskType, 'none');
     assert.equal(neighbor.cautionSignals[0].subject, 'other_pet');
+    for (const text of [
+        'Mèo nhà hàng xóm thở không ra hơi, bé nhà tôi vẫn bình thường',
+        'Hôm qua bé khó thở, hôm nay bình thường',
+        'Nếu bé phải há miệng để thở thì làm sao?',
+        'Bài viết ghi “mèo đang khó thở”'
+    ]) {
+        const evaluation = evaluate(text);
+        assert.equal(evaluation.riskType, 'none', text);
+        assert.equal(needsHealthClarification(evaluation), false, text);
+    }
+    for (const change of [{ time: 'past' }, { time: 'hypothetical' }, { subject: 'quoted' }, { subject: 'other_pet' }, { polarity: 'negated' }]) {
+        assert.equal(parseRiskCandidate(JSON.stringify({ ...candidate, ...change }), question), null);
+    }
     assert.equal(evaluate('Bé thỏ nhà mình bỏ ăn, bụng căng cứng và không đi vệ sinh').riskType, 'medical_emergency');
     assert.equal(evaluate('Bé thở đều, bỏ ăn và bụng căng cứng').riskType, 'special_care');
     assert.equal(evaluate('Tôi đang khó thở').customerEmergency, true);

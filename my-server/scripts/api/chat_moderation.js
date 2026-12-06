@@ -80,7 +80,7 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
     const healthSignals = classifyHealth(folded,rawText.normalize('NFC'));
     const staffRequest = detectStaffRequest(rawText);
     const current = signal=>signal.polarity==='present'&&signal.temporality==='current';
-    const currentHealth = healthSignals.filter(signal => current(signal) && !['other_pet','customer'].includes(signal.subject));
+    const currentHealth = healthSignals.filter(signal => current(signal) && signal.subject === 'current_pet');
     const customerEmergency = healthSignals.some(signal=>current(signal)&&signal.category==='medical_emergency'&&signal.subject==='customer');
     const cautionSignals = healthSignals.filter(signal => signal.category === 'medical_emergency' && signal.subject!=='customer' && signal.polarity !== 'negated' && !currentHealth.includes(signal));
     const socialIntent = /^(?:(?:xin )?chao|hello|hi|hey)(?: (?:ban|shop|ad|admin|pawpal|moi nguoi|cua hang|tiem|buoi sang|buoi chieu|buoi toi))?(?: (?:a|nha|nhe|oi))?[!.?\s]*$/.test(folded) ? 'greeting'
@@ -149,7 +149,8 @@ function evaluateToxicAndSentiment(userText, filters = [], triggers = []) {
     const medicalTopic = /\b(?:tiem phong|vac xin|vacxin|xo giun|so tiem|lich tiem)\b/.exec(folded);
     if (medicalTopic) riskSignals.push({ category: 'medical_topic', severity: 'low', evidence: medicalTopic[0] });
     const riskType = riskSignals[0]?.category || 'none';
-    const riskSeverity = urgentPet ? 'critical' : riskSignals.some(signal => signal.severity === 'high') ? 'high' : petNeedsCare || cautionSignals.length ? 'medium' : 'low';
+    const currentCaution = cautionSignals.some(signal => signal.subject === 'current_pet' && signal.temporality === 'current');
+    const riskSeverity = urgentPet ? 'critical' : riskSignals.some(signal => signal.severity === 'high') ? 'high' : petNeedsCare || currentCaution ? 'medium' : 'low';
     const riskLevel = urgentPet || latePregnancy ? 6 : riskSeverity === 'high' ? 4 : petNeedsCare ? 3 : 2;
 
     const isHighlyUpset = /(?<!\bkhong )\b(?:(?:rat|qua|cuc ky) (?:buc xuc|buc minh)|(?:buc xuc|buc minh|buc|tuc) (?:lam|qua)|khong the chap nhan)\b/.test(emotionText)
