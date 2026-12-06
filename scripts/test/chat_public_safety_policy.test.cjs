@@ -50,6 +50,18 @@ test('Gemini final review holdout keeps a routine request after a denied emergen
     assert.equal(ongoing.riskType,'medical_emergency');
 });
 
+test('an explicit billing follow-up can return to a prior issue after pet health', () => {
+    const { findContinuation, supportFollowupReply } = require('../../my-server/scripts/api/chat_public_continuity.js');
+    const history=['Bé đang khó thở.', 'Tôi bị trừ tiền hai lần cho cùng một đơn.'];
+    const question='Về khoản bị trừ hai lần, bao lâu mới có kết quả?';
+    const resumed=findContinuation(question,evaluate(question),history);
+    assert.equal(resumed?.topic,'billing');
+    assert.equal(resumed?.kind,'timing');
+    assert.match(supportFollowupReply(question,resumed,true),/chưa thể xác nhận thời điểm/);
+    const newIssue='Về khoản bị trừ của giao dịch khác, bao lâu mới có kết quả?';
+    assert.equal(findContinuation(newIssue,evaluate(newIssue),history),null);
+});
+
 test('one handoff intent respects negation, conditions and independent emergencies', () => {
     for (const text of ['Tôi không muốn gặp nhân viên', 'Không cần chuyển cho CSKH, chỉ hỏi giá', 'Đừng chuyển tôi sang tư vấn viên', 'Nếu không đặt được lịch thì cho tôi gặp nhân viên', 'Nhân viên đã gọi cho tôi']) {
         assert.equal(requestsStaff(text), false, text);

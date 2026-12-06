@@ -24,8 +24,8 @@ function followupKind(question,evaluation){
  if(q.length>220)return null;
  if(/\b(?:da|vua) (?:gui|tao) (?:yeu cau|phieu)\b/.test(q)||/^(?:minh |toi |em )?da gui roi[.?!\s]*$/.test(q))return 'request_sent';
  if(/\b(?:da|vua) co (?:anh giao dich|anh minh chung|bien lai)|\b(?:gui|them) minh chung (?:o dau|the nao)/.test(q))return 'evidence';
- if(timingQuestion.exec(q)?.index===0||/^(?:vay|the) /.test(q)&&timingQuestion.exec(q)?.index===4||
-    billingReference.test(q)&&timingQuestion.test(q))return 'timing';
+ const timing=timingQuestion.exec(q);
+ if(timing&&(timing.index===0||/^(?:vay|the) $/.test(q.slice(0,timing.index))||billingReference.test(q)))return 'timing';
  if(/^(?:be|cun|meo|cho) .*\b(?:non|chua chiu an|chua an|van met|van bo an|van bieng an)\b/.test(q))return 'health_update';
  if(/^(?:(?:minh|toi|em) )?(?:(?:van|dang) )?(?:(?:rat|qua) )?(?:buc xuc|buc minh|buc|tuc gian|tuc)(?: (?:lam|qua))?[.?!\s]*$/.test(q))return 'frustration';
  if(/^(?:(?:vay|the) )?(?:(?:minh|toi|em) (?:van (?:rat )?lo|lo qua|lo qua di|so qua)|(?:minh |toi |em )?nen lam gi (?:bay gio|tiep theo)|(?:minh |toi |em )?nen noi gi voi bac si)[.?!\s]*$/.test(q))return 'concern';

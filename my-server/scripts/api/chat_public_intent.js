@@ -7,7 +7,7 @@ const services=['grooming','hotel','taxi','unknown'];
 const intents=['booking','service_price','service_preparation','unknown','ambiguous','out_of_scope'];
 const cues={
     booking:/\b(?:dat (?:lich|hen|phong)|book|giu (?:cho|lich|suat))\b/,
-    service_price:/\b(?:gia|phi|bao tien|bao nhieu)\b/,
+    service_price:/\b(?:(?<!danh )(?<!chuyen )gia|phi|bao tien|bao nhieu)\b/,
     service_preparation:/\b(?:chuan bi|mang theo|can (?:dem|mang|co) gi|thu tuc)\b/
 };
 const schema={type:'object',properties:{service:{type:'string',enum:services},intents:{type:'array',items:{type:'string',enum:intents},maxItems:2},evidence:{type:'string'}},required:['service','intents','evidence']};

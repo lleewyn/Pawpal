@@ -8,6 +8,7 @@ on:
       - 'my-server/**'
       - 'my-client/components/fab/**'
       - 'scripts/test/chat*'
+      - 'docs/chatbot/chatbot_test_matrix.csv'
       - 'package*.json'
       - '.github/workflows/chatbot-tests.yml'
   pull_request:
@@ -16,6 +17,7 @@ on:
       - 'my-server/**'
       - 'my-client/components/fab/**'
       - 'scripts/test/chat*'
+      - 'docs/chatbot/chatbot_test_matrix.csv'
       - 'package*.json'
       - '.github/workflows/chatbot-tests.yml'
   workflow_dispatch:
@@ -39,3 +41,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:chat
+      - run: git fetch --no-tags --depth=1 origin 8844982d441d65d4b12283aa1505795d6921294b
+      - run: npm run test:chat:benchmark

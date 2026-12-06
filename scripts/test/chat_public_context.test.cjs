@@ -132,6 +132,7 @@ test('the intent classifier can suggest a reviewed FAQ but cannot manufacture a 
     assert.deepEqual(planFromModel(JSON.stringify(outOfScope),unrelated),{disposition:'out_of_scope'});
     assert.equal(planFromModel(JSON.stringify({...candidate,service:'taxi'}),question),null);
     assert.equal(planFromModel(JSON.stringify(candidate),'Nếu dùng hotel hay taxi thì phí bao nhiêu?'),null);
+    assert.equal(planFromModel(JSON.stringify({service:'hotel',intents:['service_price'],evidence:'đánh giá thế nào'}),'Khách sạn PawPal được đánh giá thế nào?'),null);
 });
 
 test('emotion inference uses the redacted current turn and validates the speaker and evidence', async () => {
