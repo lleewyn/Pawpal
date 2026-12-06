@@ -5025,3 +5025,12 @@ body.admin-body #cannedLibraryPagination {
 .chatbot-module-wrapper .copilot-is-revealing::after {content:'…';color:var(--text-muted,#4F7A65)}
 @keyframes copilot-wait-dot {0%,80%,100%{opacity:.3}40%{opacity:1}}
 @media(prefers-reduced-motion:reduce){.chatbot-module-wrapper .copilot-loading-dots span{animation:none}}
+.chat-system-safety {
+    align-self: flex-start;
+    color: #DC2626;
+    padding: 6px 0;
+    background: transparent;
+    border: none;
+}
+.chat-system-safety p { margin: 4px 0; }
+.chat-system-safety time { color: var(--text-muted); font-size: 12px; }

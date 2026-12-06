@@ -709,6 +709,18 @@
                 if (msg.sender === 'system') {
                     const marker = document.createElement('div');
                     marker.className = 'chat-system-marker';
+                    if (msg.text.startsWith('Cảnh báo an toàn từ PawPal\n')) {
+                        marker.className = 'chat-system-safety';
+                        const heading = document.createElement('strong');
+                        heading.textContent = 'Cảnh báo an toàn từ PawPal';
+                        const detail = document.createElement('p');
+                        detail.textContent = msg.text.slice(msg.text.indexOf('\n') + 1);
+                        const time = document.createElement('time');
+                        time.textContent = msg.time;
+                        marker.append(heading, detail, time);
+                        timelineEl.appendChild(marker);
+                        return;
+                    }
                     marker.innerHTML = `<span class="chat-system-marker-text">${escapeHtml(msg.text)}</span>`;
                     appendMessagePartControl(marker,msg);
                     timelineEl.appendChild(marker);
