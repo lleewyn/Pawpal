@@ -4,6 +4,7 @@ import { readGuestCheckoutPreferences, writeGuestCheckoutPreferences, clearGuest
 import { renderTransactionReceipt } from '/scripts/shared/transaction-receipt.mjs';
 import { editGuestContact } from '/scripts/shared/guest-contact-editor.mjs';
 import { getGuestCheckoutKeys, guestCheckoutSelectionKey } from '/scripts/shared/guest-checkout-attempt.mjs';
+import { checkoutVariantId, checkoutVariantControl, findCheckoutVariant } from './checkout-variants.mjs';
 const money = n => Number(n).toLocaleString('vi-VN') + ' đ';
 // Administrative names: https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/6/202qh.signed.pdf
 const provinces = ['An Giang', 'Bắc Ninh', 'Cà Mau', 'Cao Bằng', 'Cần Thơ', 'Đà Nẵng', 'Đắk Lắk', 'Điện Biên', 'Đồng Nai', 'Đồng Tháp', 'Gia Lai', 'Hà Nội', 'Hà Tĩnh', 'Hải Phòng', 'Hồ Chí Minh', 'Huế', 'Hưng Yên', 'Khánh Hòa', 'Lai Châu', 'Lâm Đồng', 'Lạng Sơn', 'Lào Cai', 'Nghệ An', 'Ninh Bình', 'Phú Thọ', 'Quảng Ngãi', 'Quảng Ninh', 'Quảng Trị', 'Sơn La', 'Tây Ninh', 'Thái Nguyên', 'Thanh Hóa', 'Tuyên Quang', 'Vĩnh Long'];
@@ -175,24 +176,49 @@ export async function initGuestCheckout() {
     }
     function renderPreviewLines(catalogProducts) {
         if (!lines.length) return;
-        const byVariant = new Map();
-        for (const product of catalogProducts || []) {
-            for (const variant of product.variants || []) byVariant.set(variant.id, { product, variant });
-        }
-        get('guest-quote-lines').replaceChildren(...lines.map(line => {
-            const match = byVariant.get(line.variant_id);
+        const quoted = quote?.lines;
+        get('guest-quote-lines').replaceChildren(...(quoted || lines).map(line => {
+            const id=checkoutVariantId(line);
+            const {product,variant}=findCheckoutVariant(catalogProducts,id);
             const item = node('div', null, 'order-item'), info = node('div', null, 'order-item-info');
             const image = node('img', null, 'order-item-img');
-            image.src = match?.variant?.images?.[0] || match?.product?.image || '/assets/images/shop/products/placeholder.webp'; image.alt = '';
-            const title = match?.product?.name || 'Sản phẩm đã chọn';
-            info.append(node('h4', title), node('p', 'Số lượng ' + line.quantity, 'order-item-qty'));
-            const unitPrice = Number(match?.variant?.price ?? match?.product?.price);
-            const priceText = Number.isFinite(unitPrice) && unitPrice > 0 ? money(unitPrice * line.quantity) : 'Chờ kiểm tra';
+            image.src = variant?.images?.[0] || product?.image || '/assets/images/shop/products/placeholder.webp'; image.alt = '';
+            const source=lines.find(current=>current.variant_id===id);
+            const control=source&&!journal&&checkoutVariantControl(catalogProducts,lines,source,(_product,next)=>changeGuestVariant(source,next));
+            info.append(node('h4',line.name || product?.name || 'Sản phẩm đã chọn'));
+            if(control)info.append(control);
+            else if(variant)info.append(node('div',variant.name,'order-item-variant'));
+            info.append(node('p', 'Số lượng ' + line.quantity, 'order-item-qty'));
+            const unitPrice = Number(quoted ? line.unitPrice : variant?.price ?? product?.price);
+            const priceText = Number.isFinite(unitPrice) ? money(unitPrice * line.quantity - Number(line.discount||0)) : 'Chờ kiểm tra';
             item.append(image, info, node('span', priceText, 'order-item-price'));
             return item;
         }));
     }
     let previewProducts = [];
+    async function changeGuestVariant(source,next) {
+        if(journal || !lines.includes(source))return;
+        return withBusy(async()=>{
+            const reviewed=Boolean(quote), id=checkoutVariantId(next);
+            const products=await window.DataLoader.loadCartProducts(lines.map(checkoutVariantId),{fallback:false});
+            if(!active())return;
+            const currentProduct=findCheckoutVariant(products||[],source.variant_id).product;
+            const variant=currentProduct?.variants.find(option=>checkoutVariantId(option)===id);
+            const updated=normalizeGuestLines(lines.map(line=>line===source?{...line,variant_id:id}:line));
+            if(!variant || Number(variant.stock)<updated.find(line=>line.variant_id===id).quantity)throw Error('Phân loại đã chọn không đủ tồn kho.');
+            if(mode==='cart'){
+                await guestCart().switchVariant(source.variant_id,id,Number(variant.stock),source.quantity);
+                if(!active())return;
+            }else sessionStorage.setItem('pawpal_buynow_cart',JSON.stringify(updated.map(line=>({variantId:line.variant_id,quantity:line.quantity}))));
+            previewProducts=products;
+            lines=updated;
+            invalidateQuote();
+            if(mode==='cart')sessionStorage.setItem(selectionKey,JSON.stringify(updated));
+            writeGuestCheckoutPreferences(sessionStorage,{mode,lines},get('guest-voucher').value);
+            if(reviewed){await refreshQuote();say('Đã đổi phân loại và cập nhật tổng tiền.');}
+            else say('Đã đổi phân loại. Kiểm tra đơn hàng để xác nhận tổng tiền.');
+        });
+    }
     function invalidateQuote() {
         quote = null; submit.disabled = true; get('guest-quote-total').textContent = '—';
         get('guest-quote-breakdown').classList.add('d-none');
@@ -222,25 +248,7 @@ export async function initGuestCheckout() {
         quote = result.quote;
         const lineTotal = line => line.unitPrice * line.quantity - Number(line.discount || 0);
         const row = (label, value) => { const div = node('div', null, 'total-row'); div.append(node('span', label), node('span', value)); return div; };
-        const reviewed = quote;
-        const thumbnails = new Map();
-        get('guest-quote-lines').replaceChildren(...quote.lines.map(line => {
-            const item = node('div', null, 'order-item'), info = node('div', null, 'order-item-info');
-            const image = node('img', null, 'order-item-img');
-            image.src = '/assets/images/shop/products/placeholder.webp'; image.alt = '';
-            if (line.variantId) thumbnails.set(line.variantId, image);
-            info.append(node('h4', line.name), node('p', 'Số lượng ' + line.quantity, 'order-item-qty'));
-            item.append(image, info, node('span', money(lineTotal(line)), 'order-item-price')); return item;
-        }));
-        if (thumbnails.size && window.DataLoader?.loadCartProducts) {
-            void window.DataLoader.loadCartProducts([...thumbnails.keys()], { fallback: false }).then(products => {
-                if (quote !== reviewed || !active()) return;
-                for (const product of products || []) for (const variant of product.variants || []) {
-                    const image = thumbnails.get(variant.id), source = variant.images?.[0] || product.image;
-                    if (image && source) image.src = source;
-                }
-            }).catch(() => { });
-        }
+        renderPreviewLines(previewProducts);
         const breakdown = get('guest-quote-breakdown');
         breakdown.replaceChildren(row('Tổng tiền hàng', money(quote.lines.reduce((sum, line) => sum + lineTotal(line), 0))), row('Phí vận chuyển', money(quote.shipping_fee)));
         if (Number(quote.voucher_discount) > 0) breakdown.append(row('Giảm giá', '−' + money(quote.voucher_discount)));
@@ -287,7 +295,7 @@ export async function initGuestCheckout() {
         if (!lines.length) throw Error('Giỏ hàng đang trống. Vui lòng chọn sản phẩm.');
         if (window.DataLoader?.loadCartProducts) {
             window.DataLoader.loadCartProducts(lines.map(l => l.variant_id), { fallback: false }).then(products => {
-                if (!active() || quote) return;
+                if (!active()) return;
                 previewProducts = products || [];
                 renderPreviewLines(previewProducts);
             }).catch(() => { });

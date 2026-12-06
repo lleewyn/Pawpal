@@ -709,6 +709,17 @@ export const API = {
             item.quantity=Number(quantity);item.qty=item.quantity;return this.persistUserCart(userId,normalizeCartItems(items));
         });
     },
+    async switchCheckoutCartVariant(userId, from, to, quantity) {
+        if (from===to || !Number.isSafeInteger(quantity) || quantity<1) throw Error('Phân loại hoặc số lượng không hợp lệ.');
+        return queueCartWrite(async()=>{
+            const items=await this.getUserCart(userId,{waitForWrites:false});
+            const source=items.find(item=>item.variantId===from);
+            if (!source || source.quantity<quantity) throw Error('Giỏ hàng đã thay đổi. Vui lòng chọn lại sản phẩm.');
+            const remaining=items.map(item=>item===source?{...item,quantity:item.quantity-quantity,qty:item.quantity-quantity}:item)
+                .filter(item=>item.quantity>0);
+            return this.persistUserCart(userId,normalizeCartItems([...remaining,{...source,variantId:to,product_variant_id:to,quantity,qty:quantity}]));
+        });
+    },
     async removeFromCart(userId,id) { return this.removeCartProduct(userId,id); },
     async clearCart(userId) { return queueCartWrite(()=>this.persistUserCart(userId,[])); },
 

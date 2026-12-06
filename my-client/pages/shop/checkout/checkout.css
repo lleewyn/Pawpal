@@ -369,6 +369,30 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.checkout-variant-field {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin: 4px 0 6px;
+    color: #4f7a65;
+    font-size: 13px;
+}
+.checkout-variant-select {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid #dce8df;
+    border-radius: 9px;
+    background: #fff;
+    color: #214939;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+.order-item-variant { color: #4f7a65; font-size: 13px; margin: 3px 0; }
 
 .order-item-info .order-item-qty {
   font-size: 12px;

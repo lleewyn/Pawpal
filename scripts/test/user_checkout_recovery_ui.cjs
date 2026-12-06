@@ -6,7 +6,7 @@ const {chromium}=require('D:/Aboutme/Pawpal-infra/browser-check/node_modules/pla
  await page.route('**/*',route=>{
   const u=new URL(route.request().url());if(u.origin!=='http://localhost')return route.abort();
   if(u.pathname==='/payment-success')return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><p>Offline verified-order destination</p>'});
-  if(u.pathname==='/checkout')return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><button id="btn-checkout">Đặt hàng</button>'});
+  if(u.pathname==='/checkout')return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><button id="btn-checkout">Đặt hàng</button><span id="subtotal"></span><span id="shipping-fee"></span><span id="points-row"></span><span id="voucher-row"></span><span id="grand-total"></span>'});
   let body=fs.readFileSync(path.join(process.cwd(),decodeURIComponent(u.pathname)),'utf8');
   if(u.pathname.endsWith('/checkout/checkout.js'))body+='\nexport {checkoutState,handleCheckout,recoverCheckoutOrder};';
   return route.fulfill({contentType:'text/javascript',body});

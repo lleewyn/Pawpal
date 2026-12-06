@@ -1,14 +1,16 @@
 
-import { voucherBelongsToUser } from '/scripts/shared/cart-state.mjs';
+import { normalizeCartItems, voucherBelongsToUser } from '/scripts/shared/cart-state.mjs';
 import { readCheckoutRequest, writeCheckoutRequest } from '/scripts/shared/checkout-request.mjs';
 import { isGuestShopper } from '/scripts/shared/guest-cart.mjs';
+import { checkoutVariantId, checkoutVariantControl, findCheckoutVariant } from './checkout-variants.mjs';
 
 const checkoutPlaceholder='/assets/images/shop/products/placeholder.webp';
-const checkoutVariantId=item=>String(item.variantId || item.product_variant_id || item.id).toLowerCase();
 const escapeCheckoutText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const checkoutState = {
     cart: [],
+    products: [],
+    changingVariant: false,
     user: null,
     selectedAddress: null,
     editingAddressId: null,
@@ -153,7 +155,7 @@ function finishCheckoutLoading() {
 
 document.addEventListener('DOMContentLoaded', async () => {
     try {
-        if (isGuestShopper()) { const {initGuestCheckout}=await import('./guest-checkout.mjs?v=20261125_cart_attempt'); await initGuestCheckout(); return; }
+        if (isGuestShopper()) { const {initGuestCheckout}=await import('./guest-checkout.mjs?v=20261206_checkout_variant'); await initGuestCheckout(); return; }
         checkoutState.user = JSON.parse(localStorage.getItem('pawpal_current_user') || 'null');
         if (!checkoutState.user?.id || checkoutState.user.is_temporary) { window.location.href='/login'; return; }
         PENDING_POINTS_KEY='pawpal_checkout_points_used:'+checkoutState.user.id;
@@ -213,7 +215,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         
         setupEventListeners();
         finishCheckoutLoading();
-        void fillCheckoutThumbnails(owner);
+        void loadCheckoutProducts(owner);
     } catch (error) {
         console.error('Error initializing checkout:', error);
         const content = document.querySelector('.checkout-main-container');
@@ -237,8 +239,13 @@ async function loadData() {
     checkoutState.paymentMethods=(data.payment_methods||[]).map(m=>({...m,configId:m.id,id:({'cod':'cod','cash':'cash','bank transfer':'bank','vietqr':'vietqr'})[m.short_name.toLowerCase()],shortName:m.short_name,bankInfo:m.bank_info}));
     checkoutState.pointValue=Number(data.point_value)||0;
     checkoutState.selectedPayment=checkoutState.paymentMethods.find(m=>m.id==='cod')?.id||checkoutState.paymentMethods[0]?.id||null;
-    const byVariant = new Map((quoted.data.lines || []).map(line => [checkoutVariantId({id:line.variant_id}),line]));
-    checkoutState.cart = checkoutState.cart.map(item => {
+    checkoutState.cart = applyCheckoutPrices(checkoutState.cart,quoted.data.lines);
+    checkoutState.user.points=Number(quoted.data.points_balance)||0;
+    checkoutState.user.pawPoints=checkoutState.user.points;
+}
+function applyCheckoutPrices(items,lines) {
+    const byVariant = new Map((lines || []).map(line => [checkoutVariantId(line),line]));
+    return items.map(item => {
         const line = byVariant.get(checkoutVariantId(item));
         if (!line || line.unit_price == null || !Number.isFinite(Number(line.unit_price))) throw new Error('Chưa xác nhận được giá sản phẩm.');
         const quantity = Number(item.quantity ?? item.qty);
@@ -248,24 +255,21 @@ async function loadData() {
             price:Number(line.unit_price), stock:line.available == null ? null : Number(line.available), quantity, qty:quantity
         };
     });
-    checkoutState.user.points=Number(quoted.data.points_balance)||0;
-    checkoutState.user.pawPoints=checkoutState.user.points;
 }
-async function fillCheckoutThumbnails(owner) {
-    const missing=checkoutState.cart.filter(item=>item.image===checkoutPlaceholder);
-    if (!missing.length || !window.DataLoader?.loadCartProducts) return;
+async function loadCheckoutProducts(owner) {
+    if (!window.DataLoader?.loadCartProducts) return;
     try {
-        const products=await window.DataLoader.loadCartProducts(missing.map(checkoutVariantId),{fallback:false});
+        const products=await window.DataLoader.loadCartProducts(checkoutState.cart.map(checkoutVariantId),{fallback:false});
         if (!products || JSON.parse(localStorage.getItem('pawpal_current_user') || 'null')?.id!==owner) return;
-        const images=new Map(products.flatMap(product=>product.variants.map(variant=>[String(variant.id),variant.images?.[0]||product.image])));
-        checkoutState.cart.forEach((item,index)=>{
-            const image=images.get(checkoutVariantId(item));
-            if (!image || item.image!==checkoutPlaceholder) return;
-            item.image=image;
-            const element=document.querySelectorAll('#order-items .order-item-img')[index];
-            if(element)element.src=image;
-        });
-    } catch (_) { /* The order summary is usable while images are unavailable. */ }
+        checkoutState.products=products;
+        for(const item of checkoutState.cart){
+            const {product,variant}=findCheckoutVariant(products,checkoutVariantId(item));
+            if (!variant) continue;
+            item.selectedVariant=variant.name;
+            if(item.image===checkoutPlaceholder)item.image=variant.images?.[0]||product.image||checkoutPlaceholder;
+        }
+        if(!checkoutState.processing)renderOrderSummary();
+    } catch (_) { /* The quoted order summary still works without catalog options. */ }
 }
 async function loadVouchers() {
     if(!window.API?.getVouchers)throw new Error('Chưa tải dịch vụ mã ưu đãi.');
@@ -887,33 +891,32 @@ function selectPaymentMethod(methodId) {
 // ============================================================================
 // PawPoints
 // ============================================================================
+function syncCheckoutPoints(points = checkoutState.pointsUsed) {
+    const slider = document.getElementById('points-slider');
+    if (!slider || !(checkoutState.pointValue > 0)) return;
+    const userPoints = checkoutState.user.points || checkoutState.user.pawPoints || 0;
+    const maxPoints = Math.min(userPoints, Math.floor(calculateSubtotal() / checkoutState.pointValue));
+    document.getElementById('user-points').textContent = userPoints;
+    document.getElementById('points-value-equivalent').textContent = formatCurrency(userPoints * checkoutState.pointValue);
+    document.getElementById('points-max-label').textContent = formatCurrency(maxPoints * checkoutState.pointValue);
+    slider.max = maxPoints;
+    slider.min = 0;
+    checkoutState.pointsUsed = Math.max(0, Math.min(Number(points) || 0,maxPoints));
+    checkoutState.totals.pointsDiscount = checkoutState.pointsUsed * checkoutState.pointValue;
+    slider.value = checkoutState.pointsUsed;
+    const checkbox = document.getElementById('use-points-checkbox');
+    checkbox.checked = checkoutState.pointsUsed > 0;
+    slider.disabled = !checkbox.checked;
+    updatePointsDisplay(checkoutState.pointsUsed);
+}
+
 function initializePawPoints() {
     const section = document.getElementById('pawpoints-section');
     if (!(checkoutState.pointValue > 0)) { section.classList.add('d-none'); checkoutState.pointsUsed=0; return; }
     section.classList.remove('d-none');
-    
-    const userPoints = checkoutState.user.points || checkoutState.user.pawPoints || 0;
-    const orderTotal = calculateSubtotal();
-    
-    const maxPoints = Math.min(userPoints, Math.floor(orderTotal / checkoutState.pointValue));
-    
-    document.getElementById('user-points').textContent = userPoints;
-    document.getElementById('points-value-equivalent').textContent = formatCurrency(userPoints * checkoutState.pointValue);
-    document.getElementById('points-max-label').textContent = formatCurrency(maxPoints * checkoutState.pointValue);
-    
-    const slider = document.getElementById('points-slider');
-    slider.max = maxPoints;
-    slider.min = 0; // Fix step/min issues
-    
-    let initialPoints = Math.min(Number(localStorage.getItem(PENDING_POINTS_KEY) || 0), maxPoints);
-    slider.value = initialPoints;
-    
-    // Call updatePointsDisplay to fix "0 points remaining" bug initially
-    updatePointsDisplay(initialPoints);
-    
-    const checkbox = document.getElementById('use-points-checkbox');
-    checkbox.checked = initialPoints > 0;
-    slider.disabled = !checkbox.checked;
+    syncCheckoutPoints(localStorage.getItem(PENDING_POINTS_KEY));
+    updateOrderTotals();
+    const checkbox = document.getElementById('use-points-checkbox'), slider = document.getElementById('points-slider');
 
     checkbox.addEventListener('change', (e) => {
         slider.disabled = !e.target.checked;
@@ -927,7 +930,7 @@ function initializePawPoints() {
         } else {
             if(checkoutState.appliedVoucher){checkoutState.appliedVoucher=null;checkoutState.totals.voucherDiscount=0;renderAppliedVoucherUI();localStorage.removeItem('pawpal_applied_voucher_code');}
             // Automatically use max points when checked if not already set
-            const pointsToUse = maxPoints; 
+            const pointsToUse = Number(slider.max);
             slider.value = pointsToUse;
             checkoutState.pointsUsed = pointsToUse;
             checkoutState.totals.pointsDiscount = pointsToUse * checkoutState.pointValue;
@@ -987,11 +990,12 @@ function renderOrderSummary() {
     checkoutState.cart.forEach((item, index) => {
         const itemDiv = document.createElement('div');
         itemDiv.className = 'order-item';
+        const control=checkoutVariantControl(checkoutState.products,checkoutState.cart,item,(product,variant)=>changeCheckoutVariant(item,product,variant));
         itemDiv.innerHTML = `
             <img src="${escapeCheckoutText(item.image)}" alt="${escapeCheckoutText(item.name)}" class="order-item-img">
             <div class="order-item-info">
                 <h4>${escapeCheckoutText(item.name)}</h4>
-                ${item.selectedVariant ? `<div class="order-item-variant" style="font-size: 0.8rem; color: #4F7A65; margin: 2px 0 4px 0;">Phân loại: <strong style="color: #236B48;">${escapeCheckoutText(item.selectedVariant)}</strong></div>` : ''}
+                ${!control && item.selectedVariant ? `<div class="order-item-variant">${escapeCheckoutText(item.selectedVariant)}</div>` : ''}
                 ${isBuyNow ? `
                     <div class="buy-now-qty-control" data-index="${index}">
                         <button type="button" class="buy-now-qty-btn" data-action="decrease" aria-label="Giảm số lượng">-</button>
@@ -1002,6 +1006,7 @@ function renderOrderSummary() {
             </div>
             <span class="order-item-price">${formatCurrency(item.price * item.quantity)}</span>
         `;
+        if(control)itemDiv.querySelector('h4').after(control);
         container.appendChild(itemDiv);
     });
 
@@ -1010,6 +1015,48 @@ function renderOrderSummary() {
     }
     
     updateOrderTotals();
+}
+
+async function changeCheckoutVariant(item,product,variant) {
+    if(checkoutState.processing || checkoutState.changingVariant || !checkoutActorIsCurrent() || !checkoutState.cart.includes(item))return;
+    const owner=checkoutState.user.id,btn=document.getElementById('btn-checkout');
+    const wasDisabled=btn.disabled;
+    let updatingCart=false,cartNeedsReload=false;
+    checkoutState.changingVariant=true;btn.disabled=true;
+    try {
+        if(readCheckoutRequest(sessionStorage,owner))throw Error('Hãy kiểm tra kết quả đơn hàng đang chờ trước khi đổi phân loại.');
+        const variantId=checkoutVariantId(variant), from=checkoutVariantId(item);
+        const replacement={...item,variantId,product_variant_id:variantId,selectedVariant:variant.name,
+            image:variant.images?.[0]||product.image||checkoutPlaceholder};
+        const next=normalizeCartItems(checkoutState.cart.map(line=>line===item?replacement:line));
+        const db=window.getSupabaseClient?.()||window.SupabaseClient;
+        const {data,error}=await db.rpc('quote_own_sales_order',{p_details:{delivery:false,discount_mode:'none'},
+            p_lines:next.map(line=>({variant_id:checkoutVariantId(line),quantity:line.quantity}))});
+        if(error)throw error;
+        const quoted=applyCheckoutPrices(next,data.lines);
+        const changed=quoted.find(line=>checkoutVariantId(line)===variantId);
+        if(changed.stock!=null && changed.quantity>changed.stock)throw Error('Phân loại đã chọn không đủ tồn kho.');
+        if(!checkoutActorIsCurrent())return;
+        if(sessionStorage.getItem('pawpal_is_buynow')==='true') sessionStorage.setItem('pawpal_buynow_cart',JSON.stringify(quoted));
+        else {
+            updatingCart=true;
+            await window.API.switchCheckoutCartVariant(owner,from,variantId,item.quantity);
+            if(!checkoutActorIsCurrent())return;
+            sessionStorage.setItem('pawpal_checkout_selection',JSON.stringify({customerId:owner,productIds:quoted.map(checkoutVariantId)}));
+            updatingCart=false;
+        }
+        const voucher=checkoutState.appliedVoucher?.code;
+        checkoutState.cart=quoted;
+        checkoutState.appliedVoucher=null;
+        if(voucher)localStorage.removeItem('pawpal_applied_voucher_code');
+        syncCheckoutPoints();
+        renderOrderSummary();
+        renderAppliedVoucherUI();
+        if(voucher){document.getElementById('voucher-input').value=voucher;await applyVoucher();}
+    }catch(error){
+        cartNeedsReload=updatingCart&&error.code!=='22023';
+        if(checkoutActorIsCurrent())showToast(cartNeedsReload?'Chưa xác nhận được giỏ hàng đã đổi. Vui lòng tải lại trang.':error.message||'Chưa thể đổi phân loại. Vui lòng thử lại.','error');
+    }finally{checkoutState.changingVariant=false;if(checkoutActorIsCurrent())btn.disabled=wasDisabled||cartNeedsReload;}
 }
 
 function bindBuyNowQuantityControls() {
@@ -1025,6 +1072,7 @@ function bindBuyNowQuantityControls() {
 }
 
 function updateBuyNowQuantity(itemIndex, action) {
+    if(checkoutState.processing || checkoutState.changingVariant)return;
     const item = checkoutState.cart[itemIndex];
     if (!item) return;
 
@@ -1279,7 +1327,7 @@ async function recoverCheckoutOrder() {
 }
 
 async function handleCheckout() {
-    if (checkoutState.processing) return;
+    if (checkoutState.processing || checkoutState.changingVariant) return;
     const btnCheckout = document.getElementById('btn-checkout');
     if (btnCheckout) {
         if (btnCheckout.disabled) return;      
