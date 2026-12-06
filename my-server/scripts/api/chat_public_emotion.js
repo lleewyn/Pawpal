@@ -20,7 +20,7 @@ const schema = {
     },
     required: ['speaker', 'emotions']
 };
-const instruction = 'Phân loại sắc thái của chính khách đang nói bằng JSON theo schema. Có thể có nhiều cảm xúc. Trích nguyên văn bằng chứng cho từng nhãn. Không suy ra cảm xúc của khách từ lời nói của người khác, câu phủ định hoặc giả định. Phân biệt lời khen thật với lời mỉa mai. Nếu thiếu căn cứ, chọn unknown. Không trả lời khách và không quyết định chuyển nhân viên, quyền hạn hay mức rủi ro.';
+const instruction = 'Phân loại sắc thái của chính khách đang nói bằng JSON theo schema. Có thể có nhiều cảm xúc. Trích nguyên văn bằng chứng cho từng nhãn. Không suy ra cảm xúc của khách từ lời nói của người khác, câu phủ định hoặc giả định. Nếu lời khen trái với trải nghiệm bất tiện lặp lại mà khách mô tả, xét frustrated và trích phần mô tả sự việc. Nếu thiếu căn cứ, chọn unknown. Không trả lời khách và không quyết định chuyển nhân viên, quyền hạn hay mức rủi ro.';
 
 function canClassify(question, ruleLabels) {
     const q = fold(question);

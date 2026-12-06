@@ -1,6 +1,7 @@
 'use strict';
 const catalog=require('./chat_public_catalog.js');
 const {publicFacts}=require('./chat_public_context.js');
+const {publicPolicyRoute}=require('./chat_public_intent.js');
 const fold=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/\bhotle\b|\bhottel\b/g,'hotel').replace(/\bdatlich\b/g,'dat lich').replace(/\bpawpoints?\b/g,'paw points').replace(/\bbao nhiu\b|\bbn\b/g,'bao nhieu').replace(/\s+/g,' ').trim();
 const group=q=>{
  if(/sau khi (?:tam|cat tia|lam)|sau (?:tam|cat tia)|met moi|bieng an|bo an|ue oai|nam li bi|ngu nhieu|lo qua|non |sot |chay mau|vet thuong|gay chan|co giat|bi dau/.test(q))return null;
@@ -26,6 +27,7 @@ function plan(question,recent=[]){
  const policy=/can.*diem.*(?:len hang|doi)|dieu kien|chinh sach|quy dinh|huong dan/.test(q);
  if(old?.reply&&/hồ sơ riêng|câu chat này chưa tạo/.test(old.reply)&&!policy)return {...old,topic:'private'};
  if(/mat khau|ma otp|api key|service.role|secret/.test(q)&&!/quen mat khau|(?:khong|chua).*nhan.*(?:otp|ma)/.test(q))return {reply:'Không gửi mật khẩu, OTP hoặc khóa truy cập vào chat. Mình chỉ hỗ trợ thông tin công khai; bạn dùng màn hình xác thực chính thức để xử lý tài khoản.',understood:false,topic:'private'};
+ if(/\b(?:dieu tri|ke thuoc|lieu thuoc|chan doan|(?:bi|mac) benh gi|(?:uong|tiem|cho be dung) thuoc gi)\b/.test(q))return {reply:'Bạn nên trao đổi với bác sĩ thú y để được tư vấn về tình trạng của bé. Nếu đang cân nhắc đặt lịch chăm sóc, bạn có thể báo trước cho PawPal về sức khỏe và dị ứng của bé để nhân viên kiểm tra khả năng tiếp nhận.',understood:true,topic:'safety'};
  const questions=Array.isArray(recent)?recent.filter(x=>typeof x==='string').slice(0,4):[];
  const mentioned=[/hotel|khach san|luu tru/.test(serviceText),/taxi|dua don|dua ruoc/.test(serviceText),/\btam\b|cat tia|grooming|\bspa\b/.test(serviceText)].filter(Boolean).length;
  if(mentioned>1)return {reply:'Bạn đang nhắc nhiều nhóm dịch vụ. Bạn muốn so sánh nhu cầu giữa tắm/cắt tỉa, Hotel và Taxi, hay xem hai gói cụ thể? Cho mình tên hai lựa chọn để đối chiếu đúng mô tả và giá, không ghép nhầm các gói. '+booking,understood:false,topic:'clarify'};
@@ -53,10 +55,13 @@ function plan(question,recent=[]){
  if(/quen mat khau/.test(q))return faq('Tôi quên mật khẩu thì làm sao?','account');
  if(/paw points|tich diem|doi diem|diem thuong|hang thanh vien/.test(q)||(policy&&/diem|hang/.test(q)))return faq('Paw Points là gì?','points',/bao nhieu diem|can.*diem|nguong.*diem/.test(q)?'Hướng dẫn này chưa có bảng ngưỡng điểm hoặc tỷ lệ đổi thưởng cụ thể đã xác nhận. Bạn có thể chọn Gặp chuyên viên để kiểm tra điều kiện công khai, không cần gửi số dư hay hồ sơ cá nhân.':null);
  if(/khuyen mai|voucher|uu dai|ma giam/.test(q))return faq('PawPal có khuyến mãi dịch vụ không?','offers');
- if(/doi tra|tra hang|hang loi/.test(q))return faq('Tôi muốn đổi trả hàng thì làm thế nào?','returns');
+ const returns=publicPolicyRoute('returns_policy',question);
+ if(returns)return returns;
  if(/hoan tien/.test(q))return faq('Tôi muốn hoàn tiền thì làm sao?','returns');
  if(/giao hang|phi ship|ship |van chuyen|giao den/.test(q))return faq('Phí giao hàng và phạm vi giao nhận được xác nhận ở đâu?','delivery',/bao lau|may ngay|khi nao/.test(q)?'Hướng dẫn này chưa xác nhận thời gian giao đến địa chỉ của bạn; không mặc định giao trong một số ngày cố định.':null);
- if(/\bhuy\b|doi ngay|doi gio/.test(q))return faq(/don|hang/.test(q)?'Tôi muốn sửa hoặc hủy đơn hàng thì sao?':'Tôi có thể hủy lịch không?','cancel');
+ const reschedule=publicPolicyRoute('booking_change_guidance',question);
+ if(reschedule)return reschedule;
+ if(/\bhuy\b/.test(q))return faq(/don|hang/.test(q)?'Tôi muốn sửa hoặc hủy đơn hàng thì sao?':'Tôi có thể hủy lịch không?','cancel');
  if(/tra cuu|theo doi|xem.*(?:don|lich)|(?:khong|chua).*(?:nhan|thay).*(?:bien nhan|ma (?:don|lich|dat))|mat ma khoi phuc/.test(q))return faq('Tôi xem trạng thái đơn hàng ở đâu?','lookup');
  if((/\b(?:chuan bi|mang theo|di ung|tiem phong)\b|vac.?xin/.test(q)||(/\b(?:nhut nhat|be nhat)\b/.test(q)&&!/may say|stress|lan dau|lam the nao|xu ly/.test(q))))return faq('Tôi cần chuẩn bị gì trước khi đưa bé đến?','prepare','Nếu bé có vấn đề sức khỏe hoặc tập tính cần lưu ý, hãy báo nhân viên trước khi đặt.');
  const multiplePets=/nhieu be|hai be|2 be/.test(q);
@@ -82,7 +87,6 @@ function plan(question,recent=[]){
   return {...advice('grooming',{query:priceQuery,...(w?{weight:w}:{}),...(pet?{pet}:{})}),focused:true,
    bookingGuidance:`Để đặt ${appointmentText}${when}, bạn chọn khung giờ ở [trang đặt lịch](/booking). PawPal chưa xác nhận khung giờ qua chat.`};
  }
- if(/dieu tri|ke thuoc|lieu thuoc|chan doan/.test(q))return {reply:'Mình không chẩn đoán hoặc kê thuốc. Bạn nên trao đổi với bác sĩ thú y; nếu muốn dùng dịch vụ chăm sóc, hãy báo tình trạng sức khỏe và dị ứng của bé để nhân viên kiểm tra việc tiếp nhận. '+booking,understood:true,topic:'safety'};
  let queries=null;
  const product=String(question).match(/(?:sản phẩm|san pham|SKU)\s*:?\s+(.+)/iu);
  if(product){queries=product[1].replace(/[?!.]+$/,'').replace(/\s*(?:,\s*)?(?:\s+(?:còn hàng(?: không)?|con hang(?: khong)?|có hàng không|co hang khong|giá bao nhiêu|gia bao nhieu|bao nhiêu(?: tiền)?|bao nhieu(?: tien)?))+$/iu,'').split(/\s+(?:và|va|với|voi|hay|so với|so voi)\s+/iu).map(x=>x.trim());}

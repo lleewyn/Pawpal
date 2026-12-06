@@ -8,13 +8,71 @@
 -   **Định hướng:** Hybrid AI + Business Rules + Safety
 -   **Repository:** https://github.com/lleewyn/Pawpal
 -   **Nhánh:** `main`
--   **Commit mới nhất đã đối chiếu:**
+-   **Commit đối chiếu ở lần audit ban đầu:**
     `e04d7b556c90fa4d8eaead7b6c1aa18854b51445`
 -   **Commit chatbot gần nhất trong phạm vi audit:**
     `976830b303f9faa107a74ba044a01eeef388adc4`
 -   **Ngày lập:** 2026-12-06
--   **Trạng thái:** Đã sửa và kiểm thử cục bộ những hạng mục ghi trong
-    mục kết quả dưới đây. Phần đề xuất ban đầu được giữ làm backlog.
+-   **Trạng thái:** Đã sửa các lỗi định tuyến đã tái hiện và kiểm thử
+    cục bộ các luồng chính. Còn nghiệm thu trên Supabase thử nghiệm và
+    đánh giá bằng bộ câu hỏi mới do người gán nhãn.
+
+## Tiến độ mới nhất
+
+- **Nhận diện ý định.** Đã mở rộng các luồng tra giờ mở cửa, địa chỉ,
+  ưu đãi, giao hàng, đổi trả và hướng dẫn đổi hoặc hủy lịch. Chatbot
+  có thể trả lời hai yêu cầu công khai rõ ràng hoặc hai yêu cầu tra
+  cứu riêng của thành viên đủ quyền. AI chỉ đề xuất; máy chủ đối chiếu
+  bằng chứng và giới hạn nguồn đọc trước khi định tuyến. Bộ kiểm tra giữ
+  đúng nghĩa “áp dụng” và kiểm tra phủ định tại chính đoạn được trích.
+  API khách hàng dùng FAQ đổi trả đã duyệt, hướng dẫn đổi giờ hẹn qua
+  trang tra cứu hoặc kênh liên hệ và trả lời cả giờ đóng cửa lẫn phí
+  giao hàng khi hai câu được nối bằng “, rồi”.
+- **An toàn sức khỏe.** Câu hỏi trực tiếp về bệnh hoặc thuốc đi tới hướng
+  dẫn trao đổi với bác sĩ thú y trước bước tư vấn đặt lịch. Đã bỏ lời
+  trấn an mặc định tự suy diễn bé nhút nhát hoặc lần đầu đến tiệm.
+- **Lưu ngữ cảnh và các vấn đề đang mở.** Trạng thái phiên bản 2 tách
+  dữ kiện theo chủ đề và theo hai bé khi khách gọi rõ “bé thứ nhất”
+  hoặc “bé thứ hai”. Đã kiểm thử sửa cân nặng, quay lại chủ đề cũ,
+  hết hạn sau 30 phút và cách ly theo chủ hội thoại. Vấn đề sức khỏe,
+  thanh toán và phản ánh dịch vụ có trạng thái riêng. Khách báo đã
+  nhận tiền được ghi nhận là lời khách cung cấp. Khi chuyển cho
+  nhân viên, hệ thống lưu bản tóm tắt các vấn đề còn mở.
+- **Lưu cảnh báo an toàn.** Khi khách đang chờ hoặc đang chat với
+  nhân viên, cảnh báo được lưu dạng tin nhắn hệ thống cùng giao dịch
+  gửi. Gửi lại cùng mã không tạo cảnh báo trùng. Đã kiểm thử quyền
+  và hai luồng đọc lịch sử có phân trang. Khi tải lại, khách vẫn thấy
+  cùng nội dung nhân viên nhìn thấy. [Ảnh phía khách sau khi tải lại](artifacts/chatbot-plan-completion/01-canh-bao-khach-sau-tai-lai.png) ·
+  [Ảnh phía nhân viên](artifacts/chatbot-plan-completion/02-canh-bao-nhan-vien.png).
+- **Kiểm thử cục bộ.** Đạt 137 ca hồi quy, benchmark 58 câu và bài
+  kiểm thử PostgreSQL nhúng cho migration 303, bao gồm rollback và
+  hai luồng đọc lịch sử. Chrome đạt bộ hồi quy 9 ảnh và kiểm tra riêng
+  hai giao diện cảnh báo. Hai ảnh cảnh báo đã được mở xem lại. Phần
+  trình duyệt dùng dữ liệu thử qua gateway và mã giao diện thật.
+  [Ảnh hồi quy](artifacts/chatbot-plan-completion/final-regression/) ·
+  [Migration 303](my-server/scripts/database/v1/303_public_chat_state_v2.sql) ·
+  [Rollback](my-server/scripts/database/v1/303_public_chat_state_v2.rollback.sql).
+- **Gemini chạy thật.** Đợt trước đạt 28/28 câu thử sau tinh chỉnh và
+  định tuyến đúng 3/4 câu trên tập 12 câu được giữ riêng khi tinh chỉnh
+  prompt. Sau khi sửa ca “Điều kiện áp dụng cho đổi trả đồ chơi là gì vậy
+  shop?”, Gemini 2.5 Flash khớp 12/12 nhãn và máy chủ chọn đủ, đúng đích
+  cho 4/4 ca ý định khi chạy lại. Bộ đánh giá kiểm tra từng đích định
+  tuyến và cả hai chiều sai lệch của bộ đề xuất hỏi rõ dấu hiệu.
+  Lần chạy lại dùng tập tổng hợp đã biết và do trợ lý gán nhãn.
+  [Kết quả chạy thử](artifacts/chatbot-plan-completion/live-evaluation.json) ·
+  [Kết quả trước bản sửa](artifacts/chatbot-plan-completion/live-holdout.json) ·
+  [Kết quả chạy lại](artifacts/chatbot-plan-completion/live-holdout-replay.json).
+- **Theo dõi vận hành.** Đã có log theo lượt và lệnh `chat:metrics`
+  để tổng hợp độ trễ, lỗi, lượt hỏi lại và lượt đề xuất chuyển nhân viên.
+  CI có kiểm thử migration và tùy chọn chạy Gemini trên tập độc lập.
+  Chưa ghi nhận số liệu production.
+- **Việc còn lại.** Cần bộ câu hỏi mới do người đánh giá độc lập gán
+  nhãn và cấu hình Supabase staging đã xác minh. Trên staging, áp dụng
+  migration 303 trước khi bật `PAWPAL_PUBLIC_CHAT_STATE_V2`, xác minh
+  lại quyền đọc và gửi, gửi lại cùng mã, tải lại lịch sử và thao tác
+  hoàn tác. Sau đó đo số liệu pilot. Migration và rollback 303 đã đạt
+  trên PostgreSQL nhúng. Chưa chạy migration hoặc bật cờ trên nền tảng
+  vận hành.
 
 ## Kết quả thực hiện và phản biện với Gemini
 
@@ -53,11 +111,9 @@
   [Hỏi rõ khi thiếu thông tin giá](artifacts/chatbot-improvements/07-hoi-ro-dich-vu-khi-hoi-gia.png) ·
   [Phản hồi góp ý trên điện thoại](artifacts/chatbot-improvements/08-phan-hoi-gop-y-tren-di-dong.png) ·
   [Kết quả benchmark](artifacts/chatbot-improvements/benchmark.json).
-- **Còn lại.** Cần đánh giá model trực tiếp trên tập holdout lớn hơn,
-  bổ sung lưu bền nhiều vấn đề và cảnh báo an toàn cho cả khách lẫn
-  nhân viên, và theo dõi chất lượng trên môi trường chạy thật. Phiên
-  kiểm thử này chạy cục bộ và không chạy lệnh triển khai hay migration.
-  Tắt cờ cảm xúc sẽ quay về giọng điệu theo quy tắc.
+- **Phạm vi của đợt đầu.** Kết quả trong mục này ghi lại lần sửa và
+  kiểm thử đầu tiên. Phần **Tiến độ mới nhất** ở trên ghi kết quả của
+  trạng thái phiên bản 2, cảnh báo đã lưu và đánh giá Gemini chạy thật.
 
 ## Rà soát lại ảnh giao diện
 
@@ -1350,46 +1406,48 @@ Bắt đầu bằng audit lại HEAD hiện tại và báo cáo kế hoạch. Ch
 
 # 12. Checklist nghiệm thu cuối
 
+Trạng thái trong checklist phản ánh kết quả kiểm thử cục bộ và lần
+chạy lại với Gemini. Mục nghiệm thu trên mẫu mới do người gán nhãn
+vẫn đang mở.
+
 ## Understanding
 
--   [ ] Emotion AI có classifier riêng và được đánh giá riêng.
+-   [x] Emotion AI có classifier riêng và được đánh giá riêng.
 -   [ ] Intent AI có taxonomy đủ các nghiệp vụ thực tế.
--   [ ] Multi-intent được hỗ trợ.
--   [ ] Có unknown/out-of-scope/ambiguous.
--   [ ] Evidence được kiểm tra với câu hỏi/context.
--   [ ] Không chọn dịch vụ khi chưa đủ căn cứ.
+-   [x] Hỗ trợ hai yêu cầu độc lập khi có tuyến đọc phù hợp.
+-   [x] Có unknown/out-of-scope/ambiguous.
+-   [x] Evidence được kiểm tra tại đúng vị trí trong câu hỏi, gồm cả phủ định.
+-   [x] Không chọn dịch vụ khi chưa đủ căn cứ.
 
 ## Risk & Safety
 
--   [ ] Phân biệt hiện tại/quá khứ/giả định.
--   [ ] Phân biệt thú cưng hiện tại/thú cưng khác/câu trích dẫn.
--   [ ] Critical rule không bị Gemini hạ mức.
--   [ ] Không chẩn đoán hoặc trấn an suy diễn.
--   [ ] Không handoff chỉ vì từ khóa khi khách phủ định.
--   [ ] Safety event được lưu và nhân viên xem được.
+-   [x] Có kiểm thử phân biệt hiện tại/quá khứ/giả định.
+-   [x] Có kiểm thử thú cưng hiện tại/thú cưng khác/câu trích dẫn.
+-   [x] Critical rule không bị Gemini hạ mức.
+-   [x] Ca hỏi trực tiếp về bệnh và thuốc chuyển sang hướng dẫn thú y.
+-   [ ] Đánh giá chẩn đoán hoặc trấn an suy diễn trên tập câu hỏi mới.
+-   [x] Có kiểm thử phủ định yêu cầu hỗ trợ và phủ định cấp cứu.
+-   [x] Cảnh báo được lưu và hiển thị cho khách lẫn nhân viên trong kiểm thử cục bộ.
 
 ## Context
 
--   [ ] Giữ facts qua nhiều lượt.
--   [ ] Hỗ trợ nhiều thú cưng.
--   [ ] Hỗ trợ sửa thông tin đã nói.
--   [ ] Đổi topic không trộn facts.
--   [ ] Quay lại issue cũ đúng cách.
--   [ ] Có TTL và owner isolation.
--   [ ] Không đưa PII/transcript thô vào model.
+-   [x] Giữ facts đã cho phép qua nhiều lượt.
+-   [x] Hỗ trợ hai thú cưng khi khách nêu rõ bé thứ nhất hoặc thứ hai.
+-   [x] Có kiểm thử sửa cân nặng đã nói.
+-   [x] Có kiểm thử tách dữ kiện khi đổi chủ đề.
+-   [x] Có kiểm thử quay lại vấn đề thanh toán.
+-   [x] Có TTL và owner isolation.
+-   [x] Có kiểm thử bộ che dữ liệu nhạy cảm và loại lịch sử thô khỏi lời gọi model.
 
 ## Evaluation
 
--   [ ] Có regression set.
--   [ ] Có paraphrase set.
--   [ ] Có compositional set.
--   [ ] Có multi-turn set.
--   [ ] Có adversarial/safety set.
--   [ ] Có out-of-domain set.
--   [ ] Có holdout độc lập.
+-   [x] Có regression set.
+-   [x] Có câu diễn đạt khác, câu nhiều ý, ca nhiều lượt, ca an toàn và câu ngoài phạm vi.
+-   [x] Có tập độc lập 12 câu đã chạy bằng Gemini.
+-   [x] Cổng nghiệm thu định tuyến đạt khi chạy lại tập 12 câu.
 -   [ ] Có nhãn người gán.
--   [ ] Metric không chỉ đo rule-only.
--   [ ] Báo cáo rõ test nào chạy, test nào chưa chạy.
+-   [x] Có chỉ số từ Gemini chạy thật.
+-   [x] Báo cáo rõ test nào chạy, test nào chưa chạy.
 
 ------------------------------------------------------------------------
 

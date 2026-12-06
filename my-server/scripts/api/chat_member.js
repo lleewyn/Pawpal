@@ -46,6 +46,13 @@ function plan(question,recent=[]){
  if(kind==='pets'&&!code&&!id){const name=String(question).match(/(?:bé tên|be ten|thông tin bé|thong tin be|hồ sơ bé|ho so be)\s+(.+?)[?!.]*$/iu)?.[1]?.trim();if(name&&!/^(?:của|cua|nhà|nha) (?:tôi|toi|minh|mình)/iu.test(name)){if(name.length>80)return {reply:'Bạn gửi tên hoặc mã bé ngắn gọn để PawPal tra đúng hồ sơ nhé.',understood:false};request.name=name;}}
  return {request,...(withWallet?{withWallet}:{}),...(refundStatus(question)?{focus:'refund'}:{})};
 }
+function splitReads(question) {
+ const parts=question.split(/\s*(?:[;]|\?(?=\s+\p{L})|\bvà\s+(?=(?:điểm|lịch hẹn|đơn hàng|hồ sơ bé|ví ưu đãi|yêu cầu hỗ trợ)(?:\s|[?.,;]|$)))\s*/iu);
+ if(parts.length!==2||parts.some(part=>part.length<8))return null;
+ const routes=parts.map(part=>plan(part));
+ if(routes.some(route=>!route?.request||route.withWallet)||routes[0].request.kind===routes[1].request.kind)return null;
+ return routes;
+}
 const text=(value,max=180)=>typeof value==='string'?value.slice(0,max).trim():'';
 const money=n=>{if(typeof n!=='number'||!Number.isFinite(n)||n<0)throw Error('invalid_member_money');return n.toLocaleString('vi-VN',{maximumFractionDigits:2})+' đ';};
 const date=value=>{if(typeof value!=='string'||!Number.isFinite(Date.parse(value)))throw Error('invalid_member_date');return new Date(value).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit',year:'numeric'});};
@@ -107,4 +114,4 @@ function formatDetails(data,route){
 async function read(caller,request){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),7000);try{let call=caller.rpc(detailKinds.includes(request.kind)?'read_member_chat_details':'read_member_chat_context',{p_request:request});if(typeof call.abortSignal==='function')call=call.abortSignal(controller.signal);const result=await call;if(result.error)throw result.error;return result.data;}finally{clearTimeout(timer);}
 }
-module.exports={plan,format,read,isFollowup,paths,neutralSupport,refundStatus};
+module.exports={plan,splitReads,format,read,isFollowup,paths,neutralSupport,refundStatus};

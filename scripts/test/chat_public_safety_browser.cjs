@@ -20,6 +20,7 @@ const live = process.argv.includes('--live');
 const spaFollowupOnly = process.argv.includes('--spa-followup');
 const followupEvidenceOnly = process.argv.includes('--followup-evidence');
 const riskPilot = process.argv.includes('--risk-pilot');
+const stateV2 = process.argv.includes('--state-v2');
 
 async function liveSources() {
     require('dotenv').config({ quiet: true });
@@ -60,7 +61,7 @@ async function liveSources() {
 }
 
 // The browser uses the real website and public gateway. Only storage and Auth use fixtures.
-function testService(sources) {
+function testService(sources, savedEvents = []) {
     const conversations = new Map();
     const guestId = randomUUID(), memberId = randomUUID();
     const rules = sources?.rules || {
@@ -102,9 +103,9 @@ function testService(sources) {
             if (sources && ['read_public_guest_advice', 'read_public_chat_catalog'].includes(name)) return sources.catalog(name, args);
             const chat = conversations.get(args.p_conversation);
             assert.ok(chat, name);
-            if (name === 'read_public_guest_seed') {
+            if (name === 'read_public_guest_seed' || name === 'read_public_chat_seed_v2') {
                 const recent_questions = chat.messages.filter(row => row.sender_type !== 'bot').slice(0, 4).map(row => row.content);
-                return { data: { ...rules, recent_questions } };
+                return { data: { ...rules, recent_questions, state_v2: chat.state } };
             }
             if (name === 'search_public_chat_context') {
                 const faq = sources ? sources.search(args.p_question) : [brokenOutputTest, mixedEmotion].includes(args.p_question) ?
@@ -112,16 +113,25 @@ function testService(sources) {
                 return { data: { faq, recent: chat.messages.slice(0, 8), incomplete: false } };
             }
             if (name === 'read_public_chat_page') return { data: { messages: chat.messages, hasMore: false } };
-            if (name === 'set_public_chat_mode') {
+            if (name === 'set_public_chat_mode' || name === 'set_public_chat_mode_v2') {
                 chat.status = args.p_mode;
                 chat.updated_at = new Date(Math.max(Date.now(), Date.parse(chat.updated_at) + 1)).toISOString();
                 return { data: true };
             }
-            assert.equal(name, 'post_public_chat_message_media');
+            assert.equal(name, stateV2 ? 'post_public_chat_message_v2' : 'post_public_chat_message_media');
             const at = Math.max(Date.now(), Date.parse(chat.updated_at) + 1);
             const userAt = new Date(at).toISOString(), replyAt = new Date(at + 1).toISOString();
             chat.messages.unshift({ id: args.p_id, sender_type: chat.customer_id ? 'customer' : 'guest', content: args.p_content, created_at: userAt });
             if (args.p_reply) chat.messages.unshift({ id: randomUUID(), sender_type: 'bot', content: args.p_reply, created_at: replyAt });
+            chat.state = args.p_state;
+            if (args.p_safety) {
+                assert.equal(chat.status, 'waiting_agent');
+                assert.equal(args.p_safety, 'pet');
+                const event={ id:randomUUID(), conversation_id:chat.id,sender_type:'system',created_at:replyAt,
+                    content:'Cảnh báo an toàn từ PawPal\nBạn hãy liên hệ ngay bác sĩ thú y hoặc cơ sở cấp cứu thú y gần nhất. Đừng chờ phản hồi trong chat.' };
+                chat.messages.unshift(event);
+                savedEvents.push(event);
+            }
             chat.updated_at = args.p_reply ? replyAt : userAt;
             if (args.p_handover) chat.status = 'waiting_agent';
             return { data: {} };
@@ -170,7 +180,9 @@ async function main() {
     const app = express();
     app.use(express.json());
     const syntheticModelCalls = [];
-    app.post('/api/admin-chat', createHandler({ serviceClient: testService(sources), enableIntentUnderstanding: !riskPilot, enableRiskUnderstanding: live&&riskPilot, enableEmotionUnderstanding: !live, generateReply: sources?.generate || (async (question, context, history, { audience }) => {
+    const events=[];
+    const metrics=[];
+    app.post('/api/admin-chat', createHandler({ serviceClient: testService(sources,events), enableStateV2: stateV2, publicMetric: event=>metrics.push(event), enableIntentUnderstanding: !riskPilot, enableRiskUnderstanding: live&&riskPilot, enableEmotionUnderstanding: !live, generateReply: sources?.generate || (async (question, context, history, { audience }) => {
         if (question === ambiguousPrice && audience === 'customer_intent') {
             syntheticModelCalls.push(audience);
             return JSON.stringify({ service: 'hotel', intents: ['service_price'], evidence: 'Phí bao nhiêu' });
@@ -213,6 +225,44 @@ async function main() {
 
     try {
         browser = await chromium.launch({ channel: process.env.PAWPAL_BROWSER_CHANNEL || 'chrome', headless: true });
+        if (stateV2) {
+            const member = await openChat({ member: true, mobile: true });
+            await member.locator('#fabHandoverBtn').click();
+            await member.waitForFunction(() => document.getElementById('fabChatStatus').textContent === 'Đang chờ nhân viên');
+            await member.locator('#fabChatInput').fill('Bé đang khó thở.');
+            await member.locator('#fabChatSend').click();
+            const customerNotice=member.locator('.fab-chat-safety-notice--urgent');
+            await customerNotice.waitFor();
+            const displayed=await customerNotice.locator('.fab-message-content').innerText();
+            assert.equal(await member.evaluate(()=>sessionStorage.getItem('pawpal_chat_safety_notice_v1')),null);
+            await member.reload({waitUntil:'domcontentloaded'});
+            await member.locator('#fabAiBtn').click();
+            await customerNotice.waitFor();
+            assert.equal(await customerNotice.count(),1);
+            assert.equal(await customerNotice.locator('.fab-message-content').innerText(),displayed);
+            assert.equal(events.length,1);
+            assert.equal(metrics.filter(row=>row.safety).length,1);
+            assert.doesNotMatch(JSON.stringify(metrics),/khó thở|requestId|conversationId|customerId/);
+            await writeFile(path.join(output,'telemetry-fixture.jsonl'),metrics.map(row=>JSON.stringify(row)).join('\n')+'\n');
+            await member.locator('#fabChatPanel').screenshot({path:path.join(output,'01-canh-bao-khach-sau-tai-lai.png'),animations:'disabled'});
+
+            const admin=await browser.newPage({viewport:{width:1100,height:760}});
+            await admin.goto(origin);
+            await admin.setContent('<body class="admin-body"><link rel="stylesheet" href="/pages/admin/admin.css"><link rel="stylesheet" href="/pages/admin/modules/chatbot/chatbot.css"><main class="admin-card" style="max-width:760px;margin:24px;padding:20px"><h1 id="currentChatCustomerName"></h1><span id="currentChatSentimentBadge"></span><p id="composerModeStatus"></p><div id="chatMessagesTimeline"></div></main></body>');
+            await admin.evaluate(id=>{
+                window.getSupabaseClient=()=>null;
+                window.PawpalChatbot={state:{liveLoaded:true,currentConversation:{id,customerName:'Hội thoại kiểm thử',status:'waiting_agent',sentimentLevel:6,messages:[]}}};
+            },events[0].conversation_id);
+            await admin.addScriptTag({url:'/pages/admin/modules/chatbot/subtabs/tab-chatbot-live.js'});
+            await admin.evaluate(event=>window.PawpalChatbot.subtabs.live.handleIncomingMessage(event),events[0]);
+            const adminNotice=admin.locator('.chat-system-safety');
+            assert.equal(await adminNotice.locator('p').innerText(),displayed);
+            assert.match(await adminNotice.locator('time').innerText(),/\d{1,2}:\d{2}/);
+            assert.match(await admin.locator('#currentChatSentimentBadge').innerText(),/Có cảnh báo an toàn/);
+            await admin.locator('main').screenshot({path:path.join(output,'02-canh-bao-nhan-vien.png'),animations:'disabled'});
+            console.log('PASS real customer/admin renderers share one persistent safety notice after reload; controlled gateway storage only.');
+            return;
+        }
         if (live && riskPilot) {
             const measurements = [];
             const guest = await openChat({ mobile: true });

@@ -7,6 +7,7 @@ on:
       - 'api/**'
       - 'my-server/**'
       - 'my-client/components/fab/**'
+      - 'my-client/pages/admin/modules/chatbot/**'
       - 'scripts/test/chat*'
       - 'docs/chatbot/chatbot_test_matrix.csv'
       - 'package*.json'
@@ -16,11 +17,17 @@ on:
       - 'api/**'
       - 'my-server/**'
       - 'my-client/components/fab/**'
+      - 'my-client/pages/admin/modules/chatbot/**'
       - 'scripts/test/chat*'
       - 'docs/chatbot/chatbot_test_matrix.csv'
       - 'package*.json'
       - '.github/workflows/chatbot-tests.yml'
   workflow_dispatch:
+    inputs:
+      live_model:
+        description: Run the synthetic evaluation against Gemini
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,3 +50,25 @@ jobs:
       - run: npm run test:chat
       - run: git fetch --no-tags --depth=1 origin 8844982d441d65d4b12283aa1505795d6921294b
       - run: npm run test:chat:benchmark
+      - run: npm install --no-save --package-lock=false @electric-sql/pglite@0.6.1
+      - run: npm run test:chat:state-sql
+  live-model:
+    if: github.event_name == 'workflow_dispatch' && inputs.live_model
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:chat:live-model -- --holdout
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PAWPAL_LIVE_EVALUATION_STRICT: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chatbot-live-evaluation
+          path: artifacts/chatbot-plan-completion/live-holdout-replay.json

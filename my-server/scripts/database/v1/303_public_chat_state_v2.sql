@@ -10,11 +10,16 @@ CREATE TABLE pawpal_private.public_chat_state_v2 (
 CREATE INDEX public_chat_state_v2_expiry ON pawpal_private.public_chat_state_v2(expires_at);
 ALTER TABLE pawpal_private.public_chat_state_v2 ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON pawpal_private.public_chat_state_v2 FROM PUBLIC,anon,authenticated,service_role;
+CREATE UNIQUE INDEX public_chat_safety_request_unique ON public.chat_message(conversation_id,(metadata->>'request_id'))
+    WHERE sender_type='system' AND metadata->>'type'='public_safety_notice';
 
 CREATE FUNCTION public.read_public_chat_seed_v2(p_conversation uuid,p_auth uuid,p_guest_hash text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET statement_timeout='5s' AS $$
 DECLARE seed jsonb; previous jsonb;
 BEGIN
+    IF NOT coalesce(pawpal_private.chat_media_access(p_auth,p_guest_hash,p_conversation,false),false) THEN
+        RAISE EXCEPTION 'chat_context_forbidden' USING ERRCODE='42501';
+    END IF;
     seed:=public.read_public_chat_seed_with_context(p_conversation,p_auth,p_guest_hash);
     SELECT s.state INTO previous
     FROM pawpal_private.public_chat_state_v2 s JOIN public.chat_conversation c ON c.id=s.conversation_id
@@ -23,11 +28,20 @@ BEGIN
     RETURN seed||jsonb_build_object('state_v2',previous);
 END $$;
 
+CREATE FUNCTION pawpal_private.public_chat_issue_labels(p_state jsonb)
+RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+    SELECT string_agg(label,', ' ORDER BY priority)
+    FROM (VALUES ('medical_emergency','sức khỏe khẩn cấp',1),('special_care','lưu ý sức khỏe',2),
+        ('billing_dispute','thanh toán',3),('service_complaint','phản ánh dịch vụ hoặc giao hàng',4)) AS i(category,label,priority)
+    WHERE p_state->'issues'->i.category->>'status'='open'
+        AND (p_state->'issues'->i.category->>'at')::bigint > (extract(epoch FROM now())*1000)::bigint-1800000;
+$$;
+
 CREATE FUNCTION pawpal_private.validate_public_chat_state_v2(p_state jsonb)
 RETURNS void LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $$
 DECLARE key text; item jsonb;
 BEGIN
-    IF p_state IS NULL OR jsonb_typeof(p_state)<>'object' OR octet_length(p_state::text)>2600
+    IF p_state IS NULL OR jsonb_typeof(p_state)<>'object' OR octet_length(p_state::text)>3400
         OR (p_state-ARRAY['version','active','topics','issues'])<>'{}'::jsonb
         OR p_state->'version' IS DISTINCT FROM '2'::jsonb
         OR jsonb_typeof(p_state->'topics') IS DISTINCT FROM 'object'
@@ -36,12 +50,12 @@ BEGIN
         RAISE EXCEPTION 'invalid_chat_state_v2' USING ERRCODE='22023';
     END IF;
     FOR key,item IN SELECT * FROM jsonb_each(p_state->'topics') LOOP
-        IF key NOT IN ('grooming','hotel','taxi','products') OR jsonb_typeof(item)<>'object'
+        IF key !~ '^(grooming|hotel|taxi|products)(:[12])?$' OR jsonb_typeof(item)<>'object'
             OR (item-ARRAY['at','pet','kg','concern','grooming','price'])<>'{}'::jsonb
             OR coalesce(item->>'at','') !~ '^[0-9]{13}$'
             OR (item ? 'pet' AND coalesce(item->>'pet','') NOT IN ('cat','dog'))
             OR (item ? 'concern' AND coalesce(item->>'concern','') NOT IN ('dryer_anxiety','handling_anxiety'))
-            OR (item ? 'grooming' AND (key<>'grooming' OR coalesce(item->>'grooming','') NOT IN ('bath','trim')))
+            OR (item ? 'grooming' AND (split_part(key,':',1)<>'grooming' OR coalesce(item->>'grooming','') NOT IN ('bath','trim')))
             OR (item ? 'price' AND item->'price' IS DISTINCT FROM 'true'::jsonb)
             OR (item ? 'kg' AND jsonb_typeof(item->'kg') IS DISTINCT FROM 'number') THEN
             RAISE EXCEPTION 'invalid_chat_topic_v2' USING ERRCODE='22023';
@@ -83,11 +97,8 @@ BEGIN
             jsonb_build_object('type','public_safety_notice','request_id',p_id,'care',p_safety),clock_timestamp());
     END IF;
 
-    IF p_handover AND p_reply IS NOT NULL THEN
-        SELECT string_agg(label,', ' ORDER BY priority) INTO issue_labels
-        FROM (VALUES ('medical_emergency','sức khỏe khẩn cấp',1),('special_care','lưu ý sức khỏe',2),
-            ('billing_dispute','thanh toán',3),('service_complaint','phản ánh dịch vụ hoặc giao hàng',4)) AS i(category,label,priority)
-        WHERE p_state->'issues'->i.category->>'status'='open';
+    IF p_reply IS NOT NULL AND EXISTS(SELECT 1 FROM public.chat_conversation WHERE id=p_conversation AND status='waiting_agent') THEN
+        issue_labels:=pawpal_private.public_chat_issue_labels(p_state);
         IF issue_labels IS NOT NULL THEN
             INSERT INTO public.chat_message(conversation_id,sender_type,content,is_toxic,sentiment_score,metadata,created_at)
             VALUES(p_conversation,'system','Vấn đề khách đã nêu khi chuyển hỗ trợ: '||issue_labels||'.',false,2,
@@ -109,10 +120,34 @@ BEGIN
     RETURN saved;
 END $$;
 
-REVOKE ALL ON FUNCTION pawpal_private.validate_public_chat_state_v2(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION public.set_public_chat_mode_v2(p_conversation uuid,p_auth uuid,p_guest_hash text,p_mode text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET statement_timeout='5s' AS $$
+DECLARE previous_status text; issue_labels text;
+BEGIN
+    IF NOT coalesce(pawpal_private.chat_media_access(p_auth,p_guest_hash,p_conversation,false),false) THEN
+        RAISE EXCEPTION 'chat_context_forbidden' USING ERRCODE='42501';
+    END IF;
+    SELECT status INTO previous_status FROM public.chat_conversation WHERE id=p_conversation FOR UPDATE;
+    PERFORM public.set_public_chat_mode(p_conversation,p_mode);
+    IF p_mode='waiting_agent' AND previous_status<>'waiting_agent' THEN
+        SELECT pawpal_private.public_chat_issue_labels(s.state) INTO issue_labels
+        FROM pawpal_private.public_chat_state_v2 s JOIN public.chat_conversation c ON c.id=s.conversation_id
+        WHERE c.id=p_conversation AND s.expires_at>clock_timestamp() AND c.customer_id IS NOT DISTINCT FROM s.member_id
+            AND c.guest_session_id IS NOT DISTINCT FROM s.guest_session_id;
+        IF issue_labels IS NOT NULL THEN
+            INSERT INTO public.chat_message(conversation_id,sender_type,content,is_toxic,sentiment_score,metadata,created_at)
+            VALUES(p_conversation,'system','Vấn đề khách đã nêu khi chuyển hỗ trợ: '||issue_labels||'.',false,2,
+                jsonb_build_object('type','public_issue_summary'),clock_timestamp());
+        END IF;
+    END IF;
+END $$;
+
+REVOKE ALL ON FUNCTION pawpal_private.validate_public_chat_state_v2(jsonb),pawpal_private.public_chat_issue_labels(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.read_public_chat_seed_v2(uuid,uuid,text),
+    public.set_public_chat_mode_v2(uuid,uuid,text,text),
     public.post_public_chat_message_v2(uuid,uuid,timestamptz,uuid,text,text,text,boolean,integer,text,boolean,boolean,uuid[],jsonb,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.read_public_chat_seed_v2(uuid,uuid,text),
+    public.set_public_chat_mode_v2(uuid,uuid,text,text),
     public.post_public_chat_message_v2(uuid,uuid,timestamptz,uuid,text,text,text,boolean,integer,text,boolean,boolean,uuid[],jsonb,text) TO service_role;
 NOTIFY pgrst,'reload schema';
 COMMIT;

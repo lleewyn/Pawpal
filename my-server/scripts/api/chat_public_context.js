@@ -13,7 +13,7 @@ const newPet=/\b(?:be (?:khac|thu (?:hai|ba|tu))|(?:gio|bay gio|con) (?:minh |to
 function isPublicFollowup(question){
     const q=fold(question);
     return q.length<=150&&!privateTopic.test(q)&&(
-        asksForOptions.test(q)||/^(?:(?:vay|the|neu|quay lai|ve lai|tro lai|con ve)(?:\s|$)|(?:be |cho )?(?:meo|cun|cho|\d+(?:[.,]\d+)?\s*kg)\b|gia bao nhieu|bao nhieu|con bao nhieu|gio sao)/.test(q)
+        asksForOptions.test(q)||/^(?:(?:vay|the|neu|quay lai|ve lai|tro lai|con ve)(?:\s|$)|(?:be |cho )?(?:meo|cun|cho|\d+(?:[.,]\d+)?\s*kg)\b|(?:khong phai )?\d+(?:[.,]\d+)?\s*kg\b|(?:con )?be thu (?:nhat|hai)\b|gia bao nhieu|bao nhieu|con bao nhieu|gio sao)/.test(q)
     );
 }
 
@@ -46,7 +46,7 @@ function buildSafeConversationContext(question,recent=[],{recentConversation=tru
         previous.push(facts);
         if(facts.topic||!isPublicFollowup(text)){oldestIsFollowup=false;break;}
     }
-    const explicitReturn=/^(?:quay lai|ve lai|tro lai|con ve)\b/.test(q)&&current.topic===stored?.topic;
+    const explicitReturn=Boolean(stored?.explicitPet)||/^(?:quay lai|ve lai|tro lai|con ve)\b/.test(q)&&current.topic===stored?.topic;
     if(explicitReturn)previous.length=0;
     if(recentConversation&&isPublicFollowup(question)&&(explicitReturn||oldestIsFollowup&&!current.topic)&&stored&&Object.hasOwn(topics,stored.topic))previous.push({
         topic:stored.topic,pet:['cat','dog'].includes(stored.pet)?stored.pet:undefined,
@@ -59,7 +59,7 @@ function buildSafeConversationContext(question,recent=[],{recentConversation=tru
     const activeTopic=sources.find(facts=>facts.topic)?.topic;
     if(!activeTopic)return null;
     // On a species change the previous pet's weight must not be carried over.
-    const reset=sources.findIndex(facts=>facts.newPet);
+    const reset=stored?.explicitPet&&explicitReturn?-1:sources.findIndex(facts=>facts.newPet);
     const petRun=reset<0?sources:sources.slice(0,reset+1);
     const pet=petRun.find(facts=>facts.pet)?.pet;
     const petBoundary=petRun.findIndex(facts=>facts.pet&&facts.pet!==pet);

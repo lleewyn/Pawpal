@@ -534,7 +534,9 @@
         if (nameEl) nameEl.textContent = currentConversation.customerName;
 
         if (sentimentBadgeEl) {
+            const hasSafetyNotice = currentConversation.messages?.some(message=>message.sender==='system' && message.text.startsWith('Cảnh báo an toàn từ PawPal\n'));
             const shortSentiment = (() => {
+                if (hasSafetyNotice) return '• Có cảnh báo an toàn';
                 const level = currentConversation.sentimentLevel;
                 if (level >= 5) return '• Giận dữ';
                 if (level === 4) return '• Bực bội';

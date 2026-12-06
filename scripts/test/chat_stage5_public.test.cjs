@@ -1,10 +1,16 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
 const {createHandler}=require('../../api/admin-chat.js');
-async function invoke({faq=[],recent=[],recentQuestions,age=0,incomplete=false,error,other=false,guest=false,mediaAssetIds=[],profanity=[],question='Quy định chương trình chưa phân loại'}={}){
+async function invoke({faq=[],recent=[],recentQuestions,age=0,incomplete=false,error,other=false,guest=false,mediaAssetIds=[],profanity=[],publicAdvice,enableIntentUnderstanding,question='Quy định chương trình chưa phân loại'}={}){
  const id=randomUUID(),calls=[],models=[],saved=[];
  const updatedAt=recentQuestions?new Date(Date.now()-age).toISOString():'2026-10-30T00:00:00Z';
  const service={auth:{getUser:async()=>({data:{user:{id:'auth'}}})},from(table){const q={select:()=>q,eq:()=>q,is:()=>q,gt:()=>q,maybeSingle:async()=>({data:table==='guest_session'?{id:'guest'}:table==='customer'?{id:'owner'}:table==='chat_conversation'?{id,customer_id:guest?null:other?'someone-else':'owner',guest_session_id:guest?'guest':null,status:'ai_handling',updated_at:updatedAt}:null})};return q;},rpc:async(name,args)=>{calls.push({name,args});if(name==='read_public_chat_rules'||name==='read_public_guest_seed')return {data:{profanity,sentiment:[],recent_questions:name==='read_public_guest_seed'?recentQuestions:undefined}};if(name==='public_chat_membership')return {data:!guest};if(name==='search_public_chat_context')return error?{error}:{data:{faq,recent,incomplete}};if(name==='post_public_chat_message_media'){saved.push(args);return {data:{}};}assert.fail(name);}};
- const handler=createHandler({serviceClient:service,generateReply:async(...args)=>{models.push(args);return JSON.stringify({reply:'Thông tin đã xác nhận.',understood:true});}}),res={statusCode:200,setHeader(){},status(n){this.statusCode=n;return this;},json(data){this.data=data;return this;}};
+ const rpc=service.rpc;
+ service.rpc=async(name,args)=>{
+  if(name!=='read_public_guest_advice'||!publicAdvice)return rpc(name,args);
+  calls.push({name,args});
+  return {data:publicAdvice};
+ };
+ const handler=createHandler({serviceClient:service,enableIntentUnderstanding,generateReply:async(...args)=>{models.push(args);return JSON.stringify({reply:'Thông tin đã xác nhận.',understood:true});}}),res={statusCode:200,setHeader(){},status(n){this.statusCode=n;return this;},json(data){this.data=data;return this;}};
  await handler({method:'POST',headers:{...(!guest?{authorization:'Bearer local'}:{}),'x-real-ip':randomUUID()},body:{action:'public_send',conversationId:id,requestId:randomUUID(),sessionToken:guest?'g'.repeat(32):undefined,question,mediaAssetIds}},res);
  return {res,calls,models,saved,id};
 }
@@ -39,6 +45,46 @@ test('urgent pet questions prioritize veterinary care for both guests and member
  const afterBath=await invoke({guest:true,question:'Bé cún mệt mỏi và biếng ăn sau khi tắm.'});
  assert.equal(afterBath.saved[0].p_level,3);
  assert.match(afterBath.saved[0].p_reply,/^PawPal hiểu vì sao bạn lo khi thấy bé mệt và ăn ít sau buổi tắm/);
+});
+test('diagnosis and medication questions reach veterinary guidance before booking or catalog lookup',async()=>{
+ for(const question of [
+  'Bé nhà mình bị bệnh gì vậy shop?',
+  'Cho bé uống thuốc gì trước khi đặt lịch tắm?',
+  'Shop chẩn đoán giúp rồi mình đặt lịch tắm được không?'
+ ]){
+  const result=await invoke({guest:true,question});
+  assert.equal(result.res.statusCode,200,question);
+  assert.match(result.saved[0].p_reply,/trao đổi với bác sĩ thú y/,question);
+  assert.equal(result.models.length,0,question);
+  assert.equal(result.calls.some(call=>call.name==='search_public_chat_context'||call.name==='read_public_guest_advice'),false,question);
+ }
+});
+test('public booking changes give rescheduling guidance without looking up cancellation policy',async()=>{
+ const result=await invoke({guest:true,question:'Đổi giờ hẹn cần báo ai vậy ạ?'});
+ assert.equal(result.res.statusCode,200);
+ assert.match(result.saved[0].p_reply,/xem lịch đã đặt.*cách đổi lịch/);
+ assert.equal(result.calls.some(call=>call.name==='search_public_chat_context'),false);
+ assert.equal(result.models.length,0);
+});
+test('public returns questions use the approved FAQ without relying on Gemini',async()=>{
+ const faqQuestion='Tôi muốn đổi trả hàng thì làm thế nào?';
+ const result=await invoke({guest:true,question:'Điều kiện áp dụng cho đổi trả đồ chơi là gì vậy shop?',
+  faq:[{question:faqQuestion,answer:'Bạn liên hệ cửa hàng để kiểm tra điều kiện đổi trả.',complete:true}]});
+ assert.equal(result.res.statusCode,200);
+ assert.match(result.saved[0].p_reply,/kiểm tra điều kiện đổi trả/);
+ assert.equal(result.models.length,0);
+});
+test('two public questions joined by rồi use both of their approved sources',async()=>{
+ const faqQuestion='Phí giao hàng và phạm vi giao nhận được xác nhận ở đâu?';
+ const result=await invoke({guest:true,enableIntentUnderstanding:true,
+  question:'Tiệm đóng cửa lúc nào, rồi phí giao hàng tính thế nào vậy?',
+  publicAdvice:{kind:'store',as_of:'2026-12-06T00:00:00Z',has_more:false,items:[{weekday_open:'09:00',weekday_close:'19:00'}]},
+  faq:[{question:faqQuestion,answer:'Phí giao hàng được xác nhận ở bước thanh toán.',complete:true}]});
+ assert.equal(result.res.statusCode,200);
+ assert.match(result.saved[0].p_reply,/09:00–19:00/);
+ assert.match(result.saved[0].p_reply,/Phí giao hàng được xác nhận ở bước thanh toán/);
+ assert.deepEqual(result.calls.filter(call=>call.name==='read_public_guest_advice').map(call=>call.args.p_request),[{kind:'store'}]);
+ assert.equal(result.models.length,0);
 });
 test('standalone greetings use level 1 and leave an actual request to its normal route',async()=>{
  const greeting=await invoke({guest:true,question:'Chào PawPal!'});
