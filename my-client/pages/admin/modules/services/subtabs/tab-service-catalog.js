@@ -537,7 +537,9 @@
     }
 
     async function handleSaveService() {
-        const btn=document.getElementById('btnSubmitServiceForm');if(btn.disabled||serviceSaving)return;btn.disabled=true;serviceSaving=true;
+        const btn=document.getElementById('btnSubmitServiceForm');if(btn.disabled||serviceSaving)return;
+        const saveLabel = btn.textContent;
+        btn.disabled=true;btn.textContent='Đang lưu…';serviceSaving=true;
         const modal=document.getElementById('modalServiceForm'),revision=mediaRevision;
         try {
             const input=id=>document.getElementById(id)?.value.trim()||'';
@@ -576,17 +578,25 @@
             if(error)throw error;if(data!==id)throw Error('Không xác minh được dịch vụ đã lưu.');
             mediaEditor.saved();
             modal.classList.remove('active');modal.style.display='none';delete modal.dataset.requestSignature;delete modal.dataset.requestId;
-            try{await PawpalServices.loadCatalogData({force:true});renderCatalogTable();PawpalServices.showToast('Đã lưu dịch vụ và các cấu hình liên quan.');}
-            catch{PawpalServices.showToast('Dịch vụ đã lưu. Vui lòng tải lại danh mục để xem dữ liệu mới.');}
+            PawpalServices.showToast('Đã lưu dịch vụ và các cấu hình liên quan.');
+            void PawpalServices.loadCatalogData({force:true}).then(renderCatalogTable)
+                .catch(error => console.warn('[PawpalServices] Làm mới danh mục:', error));
         }catch(error){PawpalServices.showToast('Không thể lưu dịch vụ: '+PawpalServices.errorMessage(error),'danger');}
-        finally{btn.disabled=false;serviceSaving=false;document.getElementById('formServiceItem').inert=false;}
+        finally{
+            btn.disabled=false;btn.textContent=saveLabel;serviceSaving=false;document.getElementById('formServiceItem').inert=false;
+            if (revision !== mediaRevision) void mediaEditor?.close();
+        }
     }
 
     function initCatalogSubtab() {
         const mediaModal=document.getElementById('modalServiceForm');
         if(mediaModal&&!mediaModal.dataset.mediaCloseBound){
             mediaModal.dataset.mediaCloseBound='true';
-            new MutationObserver(()=>{if(!mediaModal.classList.contains('active')){mediaRevision++;void mediaEditor?.close();}}).observe(mediaModal,{attributes:true,attributeFilter:['class']});
+            new MutationObserver(() => {
+                if (mediaModal.classList.contains('active')) return;
+                mediaRevision++;
+                if (!serviceSaving) void mediaEditor?.close();
+            }).observe(mediaModal, {attributes: true, attributeFilter: ['class']});
             document.getElementById('formServiceItem').addEventListener('submit',event=>event.preventDefault());
         }
         // Tabs chuyển nhóm dịch vụ

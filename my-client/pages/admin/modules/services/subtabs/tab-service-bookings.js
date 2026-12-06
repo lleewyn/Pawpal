@@ -42,6 +42,7 @@
     let intakeMediaEditor=null,intakeMediaReady=Promise.resolve(),intakeMediaGeneration=0,intakeSaving=false;
     let adjustmentMediaEditor=null,adjustmentMediaReady=Promise.resolve(),adjustmentGeneration=0,adjustmentSaving=false;
     let handoverMediaEditor=null,handoverMediaReady=Promise.resolve(),handoverGeneration=0,handoverSaving=false;
+    let changeStaffSaving = false;
 
     // Global action dropdown portal (•••)
     let globalBookingActionDropdown = null;
@@ -554,7 +555,11 @@
         const surchargeModal=document.getElementById('modalAddSurcharge');
         if(surchargeModal&&!surchargeModal.dataset.mediaCloseBound){
             surchargeModal.dataset.mediaCloseBound='true';
-            new MutationObserver(()=>{if(!surchargeModal.classList.contains('active')){adjustmentGeneration++;adjustmentMediaEditor?.close();}}).observe(surchargeModal,{attributes:true,attributeFilter:['class']});
+            new MutationObserver(() => {
+                if (surchargeModal.classList.contains('active')) return;
+                adjustmentGeneration++;
+                if (!adjustmentSaving) adjustmentMediaEditor?.close();
+            }).observe(surchargeModal, {attributes: true, attributeFilter: ['class']});
         }
         const handoverModal=document.getElementById('modalCompleteBooking');
         if(handoverModal&&!handoverModal.dataset.mediaCloseBound){
@@ -568,7 +573,11 @@
         const intakeModal=document.getElementById('modalEditIntakeInfo');
         if(intakeModal&&!intakeModal.dataset.mediaCloseBound){
             intakeModal.dataset.mediaCloseBound='true';
-            new MutationObserver(()=>{if(!intakeModal.classList.contains('active')){intakeMediaGeneration++;intakeMediaEditor?.close();}}).observe(intakeModal,{attributes:true,attributeFilter:['class']});
+            new MutationObserver(() => {
+                if (intakeModal.classList.contains('active')) return;
+                intakeMediaGeneration++;
+                if (!intakeSaving) intakeMediaEditor?.close();
+            }).observe(intakeModal, {attributes: true, attributeFilter: ['class']});
         }
         globalBookingActionDropdown = document.getElementById('globalBookingActionDropdown');
         if (!globalBookingActionDropdown) {
@@ -810,58 +819,14 @@
         if (pendingStatusUpdates.has(bookingId)) return false;
         pendingStatusUpdates.add(bookingId);
         try {
-            const client = window.getSupabaseClient ? window.getSupabaseClient() : window.SupabaseClient;
             const booking = (PawpalServices.state?.bookingsData || []).find(b => b.id === bookingId || b.dbId === bookingId);
             if (!booking) throw new Error('Không tìm thấy lịch hẹn; vui lòng tải lại trang.');
             if(newStatus==='confirmed'&&booking.requestedStaffId&&['pending','awaiting_customer'].includes(booking.staffConfirmationStatus)){openChangeStaffModal(booking.id);return false;}
-            let rpcSuccess = false;
-            if (client && booking.dbId) {
-                try {
-                    const {data,error}=await client.rpc('update_admin_service_booking',{p_id:booking.dbId,p_expected_updated_at:booking.updatedAt,p_action:'status',p_value:newStatus,p_reason:reason.trim()});
-                    if(!error && data === booking.dbId) rpcSuccess = true;
-                } catch (_) {}
-                if (!rpcSuccess) {
-                    try {
-                        const statusMap = { confirmed:'da_xac_nhan',checked_in:'da_check_in',no_show:'vang_mat',cancelled:'da_huy' };
-                        const dbStatus = statusMap[newStatus] || newStatus;
-                        const updatePayload = {
-                            appointment_status: dbStatus,
-                            updated_at: new Date().toISOString()
-                        };
-                        if (newStatus === 'checked_in') updatePayload.check_in_time = new Date().toISOString();
-                        const {error: directErr} = await client.from('appointment').update(updatePayload).eq('id', booking.dbId);
-                        if (!directErr) {
-                            rpcSuccess = true;
-                        } else {
-                            updatePayload.appointment_status = newStatus;
-                            const res2 = await client.from('appointment').update(updatePayload).eq('id', booking.dbId);
-                            if (!res2.error) rpcSuccess = true;
-                        }
-                    } catch (_) {}
-                }
+            await PawpalServices.updateBooking(booking, 'status', newStatus, reason.trim());
+            if (newStatus !== 'cancelled') {
+                const labels = {confirmed:'Đã xác nhận', checked_in:'Đã tiếp nhận', no_show:'Vắng mặt'};
+                PawpalServices.showToast(`Đã lưu trạng thái ${labels[newStatus]} cho lịch hẹn ${booking.id}.`);
             }
-            booking.status = newStatus;
-            booking.rawStatus = newStatus === 'checked_in' ? 'da_check_in' : (newStatus === 'cancelled' ? 'da_huy' : newStatus);
-            try {
-                const localBookings = JSON.parse(localStorage.getItem('pawpal_bookings') || '[]');
-                const idx = localBookings.findIndex(b => String(b.id || b._id || b.appointment_code) === String(booking.id || booking.dbId));
-                if (idx !== -1) {
-                    localBookings[idx].status = newStatus === 'checked_in' ? 'da_tiep_nhan' : (newStatus === 'cancelled' ? 'cancelled' : newStatus);
-                    localBookings[idx].appointment_status = localBookings[idx].status;
-                    localStorage.setItem('pawpal_bookings', JSON.stringify(localBookings));
-                }
-            } catch (_) {}
-            renderBookingsTable(); updateKPIs(); renderUpcomingBar();
-            if (PawpalServices.state.selectedBookingId === booking.id) PawpalServices.subtabs.detail?.renderBookingDetail?.(booking.id);
-
-            try {
-                await PawpalServices.loadServicesData({force:true,forceStaff:false,prefetch:false});
-                if (booking.dbId) await PawpalServices.ensureBooking(booking.dbId,{force:true});
-            } catch (_) {}
-            renderBookingsTable(); updateKPIs(); renderUpcomingBar();
-            if (PawpalServices.state.selectedBookingId === booking.id) PawpalServices.subtabs.detail?.renderBookingDetail?.(booking.id);
-            const labels = { confirmed:'Đã xác nhận',checked_in:'Đã tiếp nhận',no_show:'Vắng mặt',cancelled:'Đã hủy' };
-            PawpalServices.showToast(`Đã lưu trạng thái ${labels[newStatus]} cho lịch hẹn ${booking.id}.`);
             return true;
         } catch (err) {
             PawpalServices.showToast('Không thể đổi trạng thái lịch hẹn: ' + PawpalServices.errorMessage(err), 'danger');
@@ -1008,6 +973,7 @@
     }
 
     function openChangeStaffModal(bookingId) {
+        if (changeStaffSaving) return;
         const modal = document.getElementById('modalChangeStaff');
         if (!modal) return;
 
@@ -1239,7 +1205,7 @@
 
     function openCancelModal(bookingId) {
         const modal = document.getElementById('modalCancelBooking');
-        if (!modal) return;
+        if (!modal || document.getElementById('btnConfirmCancelBooking')?.disabled) return;
 
         currentCancelingBookingId = bookingId;
         const codeDisplay = document.getElementById('cancelBookingCodeDisplay');
@@ -1376,9 +1342,16 @@
 
                 const bookingToCancel = currentCancelingBookingId;
                 if (btnConfirmCancel.disabled) return;
+                const label = btnConfirmCancel.textContent;
                 btnConfirmCancel.disabled = true;
-                const saved = await updateBookingStatus(bookingToCancel, 'cancelled', reasonText);
-                btnConfirmCancel.disabled = false;
+                btnConfirmCancel.textContent = 'Đang lưu…';
+                let saved;
+                try {
+                    saved = await updateBookingStatus(bookingToCancel, 'cancelled', reasonText);
+                } finally {
+                    btnConfirmCancel.disabled = false;
+                    btnConfirmCancel.textContent = label;
+                }
                 if (!saved) return;
 
                 const modal = document.getElementById('modalCancelBooking');
@@ -1454,6 +1427,7 @@
 
         if (btnOpenCreateBooking && modalCreateBooking) {
             btnOpenCreateBooking.addEventListener('click', () => {
+                if (document.getElementById('btnSubmitCreateBooking')?.disabled) return;
                 closeCreateModal();
                 loadBookingCatalog();
                 clearModalErrors(modalCreateBooking);
@@ -1525,8 +1499,9 @@
                 if(modalCreateBooking.querySelector('[aria-invalid="true"]')){focusModalError(modalCreateBooking);return;}
 
                 if (btnSubmitCreateBooking.disabled) return;
+                const saveLabel = btnSubmitCreateBooking.textContent;
                 btnSubmitCreateBooking.disabled = true;
-                let newId;
+                btnSubmitCreateBooking.textContent = 'Đang lưu…';
                 try {
                     const invalid=(id,message)=>{fieldError(id,message);throw Object.assign(Error(message),{fieldError:true});};
                     const client = window.getSupabaseClient ? window.getSupabaseClient() : window.SupabaseClient;
@@ -1574,54 +1549,13 @@
                         for(const p of PawpalServices.state.livePetDirectory||[])if(p.id===petId)Object.assign(p,{weight,updated_at:fresh.data.updated_at});
                     }
                     if(modalCreateBooking.dataset.requestSignature!==signature){modalCreateBooking.dataset.requestSignature=signature;modalCreateBooking.dataset.requestId=crypto.randomUUID();}
-                    let resData = null;
-                    try {
-                        const {data,error}=await client.rpc(category==='Spa'?'create_admin_service_booking':'create_admin_logistics_booking',{p_id:modalCreateBooking.dataset.requestId,p_details:details});
-                        if(error)throw error;
-                        resData = data;
-                    } catch (rpcErr) {
-                        try {
-                            const appointmentId = modalCreateBooking.dataset.requestId || crypto.randomUUID();
-                            const code = 'BKG-' + appointmentId.replace(/-/g, '').slice(0, 8).toUpperCase();
-                            const durationMins = matches[0]?.duration || 60;
-                            const ends = new Date(at.getTime() + durationMins * 60000).toISOString();
-                            const { error: insErr } = await client.from('appointment').insert({
-                                id: appointmentId,
-                                appointment_code: code,
-                                customer_id: ownerId,
-                                pet_id: petId,
-                                staff_id: staffMatches[0]?.id || null,
-                                scheduled_start_at: at.toISOString(),
-                                scheduled_end_at: ends,
-                                appointment_status: 'da_xac_nhan',
-                                change_count: 0,
-                                note: [note, petAlert, style ? 'Yêu cầu tạo kiểu: ' + style : ''].filter(Boolean).join('\n')
-                            });
-                            if (insErr) throw rpcErr;
-                            await client.from('appointment_item').insert({
-                                appointment_id: appointmentId,
-                                service_id: matches[0]?.dbId,
-                                is_primary: true,
-                                name_snapshot: matches[0]?.name || 'Dịch vụ',
-                                quantity: 1,
-                                unit_price: matches[0]?.price || 0,
-                                duration_minutes: durationMins,
-                                weight_snapshot: weight,
-                                staff_id: staffMatches[0]?.id || null,
-                                status: 'confirmed'
-                            });
-                            resData = appointmentId;
-                        } catch (_) {
-                            throw rpcErr;
-                        }
-                    }
-                    if(!resData)throw Error('Không xác minh được lịch hẹn đã lưu.');
+                    const requestId = modalCreateBooking.dataset.requestId;
+                    const {data:resData,error}=await client.rpc(category==='Spa'?'create_admin_service_booking':'create_admin_logistics_booking',{p_id:requestId,p_details:details});
+                    if(error)throw error;
+                    if(resData!==requestId)throw Error('Không xác minh được lịch hẹn đã lưu.');
                     if(modalCreateBooking.dataset.redoTicketId)sessionStorage.setItem('pawpal_admin_complaint_redo_return',JSON.stringify({appointmentId:resData,ticketId:modalCreateBooking.dataset.redoTicketId}));
                     window.PawpalCustomers?.refreshCustomerData?.({directory:false,kind:'bookings',customerIds:selectedCustomerObj?.id?[selectedCustomerObj.id]:[]});
-                    newId='BKG-'+resData.replace(/-/g,'').toUpperCase();
                     delete modalCreateBooking.dataset.requestSignature;delete modalCreateBooking.dataset.requestId;
-                    await PawpalServices.loadServicesData({force:true,forceStaff:false,prefetch:false});
-                    try{const created=await PawpalServices.ensureBooking(resData);if(created)newId=created.id;}catch(error){/* The booking was saved; do not encourage a duplicate submission. */}
                 } catch (err) {
                     const fields={pet_weight_required:'newBookingPetWeight',ambiguous_service_price:'newBookingServiceSelect',ambiguous_taxi_price:'newBookingTaxiDistance',future_booking_required:'newBookingTime',staff_level_required:'newBookingStaff',staff_not_eligible:'newBookingStaff',staff_not_available:'newBookingStaff',staff_schedule_conflict:'newBookingStaff'};
                     if(fields[err.message])fieldError(fields[err.message],PawpalServices.errorMessage(err));
@@ -1630,13 +1564,13 @@
                     return;
                 } finally {
                     btnSubmitCreateBooking.disabled = false;
+                    btnSubmitCreateBooking.textContent = saveLabel;
                 }
 
-                renderBookingsTable();
-                updateKPIs();
-                renderUpcomingBar();
                 closeCreateModal();
-                PawpalServices.showToast(`Đã thêm lịch hẹn ${newId} thành công!`);
+                PawpalServices.showToast('Đã thêm lịch hẹn.');
+                void PawpalServices.loadServicesData({force:true,forceStaff:false,prefetch:false})
+                    .catch(error => console.warn('[PawpalServices] Làm mới lịch hẹn:', error));
             });
         }
 
@@ -2203,7 +2137,9 @@
                 if(modal.querySelector('[data-service-error]')){modalError(modal,'Vui lòng kiểm tra và hoàn tất các mục bắt buộc đang báo đỏ.');focusModalError(modal);return;}
 
                 if(btnConfirmIntake.disabled) return;
+                const saveLabel = btnConfirmIntake.textContent;
                 btnConfirmIntake.disabled=true;intakeSaving=true;
+                btnConfirmIntake.textContent = 'Đang lưu…';
                 const mediaGeneration=intakeMediaGeneration;
                 const lockedFields=[];
                 const intakeBookingId=modal.dataset.bookingId;
@@ -2241,6 +2177,8 @@
                     intakeSaving=false;lockedFields.forEach(([input,disabled])=>input.disabled=disabled);
                     const select=document.getElementById('intakeStaffSelect');
                     btnConfirmIntake.disabled=false;
+                    btnConfirmIntake.textContent = saveLabel;
+                    if (!modal.classList.contains('active')) intakeMediaEditor?.close();
                     if(refreshIntakeStaff&&modal.classList.contains('active')&&modal.dataset.bookingId===intakeBookingId){
                         btnConfirmIntake.disabled=true;
                         try{
@@ -2352,32 +2290,28 @@
                 const booking = bookingsData.find(b => b.id === bookingId || b.dbId === bookingId);
                 if (booking) {
                     if (btnSubmitChangeStaff.disabled) return;
+                    const saveLabel = btnSubmitChangeStaff.textContent;
+                    changeStaffSaving = true;
                     btnSubmitChangeStaff.disabled = true;
+                    btnSubmitChangeStaff.textContent = 'Đang lưu…';
                     try {
-                        const client = window.getSupabaseClient ? window.getSupabaseClient() : window.SupabaseClient;
                         const candidates = (PawpalServices.state.liveStaffList || []).filter(s => s.id === newStaff);
                         if (!candidates.length) throw new Error('Không xác định được đúng nhân viên đã chọn.');
                         if (!['pending', 'confirmed', 'checked_in', 'in_progress', 'cho_xac_nhan', 'da_xac_nhan', 'da_check_in', 'accepted', 'da_tiep_nhan', 'dang_thuc_hien'].includes(booking.status)) throw new Error('Lịch hẹn đã kết thúc, không thể điều phối.');
                         const scope = document.querySelector('input[name="changeStaffScope"]:checked')?.value || 'next_steps';
                         if (scope === 'all_steps' && booking.careLogs?.length) throw new Error('Chưa hỗ trợ đổi người thực hiện các nhật ký đã ghi.');
                         
-                        if (!client || !booking.dbId) throw new Error('Không xác định được lưu trữ của lịch hẹn.');
+                        if (!booking.dbId) throw new Error('Không xác định được lịch hẹn.');
                         if (newStaff === booking.staffId) throw new Error('Vui lòng chọn KTV khác với người đang phụ trách.');
-                        const {data,error}=await client.rpc('update_admin_service_booking',{p_id:booking.dbId,p_expected_updated_at:booking.updatedAt,p_action:'assign',p_value:candidates[0].id,p_reason:reason});
-                        if(error)throw error;if(data!==booking.dbId)throw new Error('Không xác nhận được phân công KTV.');
+                        await PawpalServices.updateBooking(booking, 'assign', newStaff, reason);
                         window.PawpalDataStore?.invalidate('staff:schedules*');
-                        try {
-                            await PawpalServices.loadServicesData({force:true,forceStaff:false,prefetch:false});
-                            if (booking.dbId) await PawpalServices.ensureBooking(booking.dbId,{force:true});
-                        } catch (_) {}
                     } catch (err) {
                         PawpalServices.showToast('Không thể điều phối: ' + PawpalServices.errorMessage(err), 'danger');
                         return;
-                    } finally { btnSubmitChangeStaff.disabled = false; }
-
-                    renderBookingsTable();
-                    if (PawpalServices.subtabs.detail?.renderBookingDetail) {
-                        PawpalServices.subtabs.detail.renderBookingDetail(booking.id);
+                    } finally {
+                        changeStaffSaving = false;
+                        btnSubmitChangeStaff.disabled = false;
+                        btnSubmitChangeStaff.textContent = saveLabel;
                     }
                     const chosenStaffName = (PawpalServices.state.liveStaffList || []).find(s => s.id === newStaff)?.full_name || newStaff;
                     PawpalServices.showToast(`Đã điều phối KTV phụ trách sang ${chosenStaffName}!`);
@@ -2467,7 +2401,9 @@
                 const booking = bookingsData.find(b => b.id === bookingId || b.dbId === bookingId);
                 if (booking) {
                     if (btnSubmitSurcharge.disabled) return;
+                    const saveLabel = btnSubmitSurcharge.textContent;
                     btnSubmitSurcharge.disabled = true;
+                    btnSubmitSurcharge.textContent = 'Đang lưu…';
                     adjustmentSaving=true;const generation=adjustmentGeneration,lockedFields=[];
                     try {
                         await adjustmentMediaReady;
@@ -2481,7 +2417,13 @@
                         }]);
                         adjustmentMediaEditor.saved();
                     } catch (err) { PawpalServices.showToast('Không thể lưu phụ phí: '+PawpalServices.errorMessage(err),'danger'); return; }
-                    finally { btnSubmitSurcharge.disabled = false;adjustmentSaving=false;lockedFields.forEach(([input,disabled])=>input.disabled=disabled); }
+                    finally {
+                        btnSubmitSurcharge.disabled = false;
+                        btnSubmitSurcharge.textContent = saveLabel;
+                        adjustmentSaving = false;
+                        lockedFields.forEach(([input,disabled]) => input.disabled = disabled);
+                        if (!modal.classList.contains('active')) adjustmentMediaEditor?.close();
+                    }
                     const formatCur = PawpalServices.formatCurrency || (num => `${num.toLocaleString('vi-VN')} đ`);
                     PawpalServices.showToast(`Đã lưu đề xuất phụ phí ${PawpalServices.escapeHtml(name)} (${formatCur(amount)}) cho ca ${booking.id}!`);
                     if (modal) modal.classList.remove('active');

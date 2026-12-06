@@ -15,7 +15,7 @@ const {chromium} = require('D:/Aboutme/Pawpal-infra/browser-check/node_modules/p
             if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: '<!doctype html><body><div id="profileName"></div><div id="upcomingBookingCardContainer"></div><div id="recentOrdersContainer"></div><div id="myPetsContainerHorizontal"></div></body>'});
             if (url.pathname === '/scripts/api/api.js') return route.fulfill({contentType: 'text/javascript', body: 'export const API={};'});
             if (url.pathname === '/scripts/api/petService.js') return route.fulfill({contentType: 'text/javascript', body: 'export async function getPets(id){ window.calls.push({table:"pets",id}); return []; }'});
-            const filename = path.join(process.cwd(), decodeURIComponent(url.pathname));
+            const filename = path.join(process.cwd(), 'my-client', decodeURIComponent(url.pathname));
             let body = fs.readFileSync(filename, 'utf8');
             if (url.pathname.endsWith('/profile/profile.js')) body += '\nexport {watchProfile,loadUpcomingBooking,syncUserProfileFromSupabase};';
             return route.fulfill({contentType: 'text/javascript', body});
@@ -115,6 +115,16 @@ const {chromium} = require('D:/Aboutme/Pawpal-infra/browser-check/node_modules/p
         const count = await page.evaluate(() => calls.length);
         await page.clock.runFor(60000);
         assert.equal(await page.evaluate(() => calls.length), count);
+        await page.evaluate(() => {
+            localStorage.setItem('pawpal_current_user', JSON.stringify(actor));
+            delete window.releaseAppointment;
+            window.profileMounted = false;
+            window.initProfile = profileTest.init().then(() => { window.profileMounted = true; });
+        });
+        await page.waitForFunction(() => window.releaseAppointment && window.profileMounted);
+        assert.match(await page.locator('#profileName').innerText(), /E2E profile/);
+        await page.evaluate(() => releaseAppointment());
+        await page.waitForFunction(() => channels.some(channel => !channel.removed));
         assert.deepEqual(errors, []);
         console.log('PASS offline: idle/hidden 60s zero reads, event burst coalescing, targeted refresh, scoped channels/cleanup, bounded queries, canonical statuses/VN time, balance read, stale actor response blocked. No Cloud calls.');
     } finally {await browser.close();}

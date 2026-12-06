@@ -44,3 +44,9 @@ test('completed legacy appointment loads confirmed handover evidence and complet
  f.context.renderServiceStepper(session);
  assert.doesNotMatch(f.stepper.innerHTML,/stepper-step done/);
 });
+test('default pet lookup prioritizes an active booking without reading care logs or images',async()=>{
+ const f=fixture({appointments:[{pet_id:'pet-b'}]});
+ f.context.getPets=async()=>[{id:'pet-a',userId:'owner'},{id:'pet-b',userId:'owner'}];
+ assert.equal(await f.context.getDefaultPetIdToLoad(),'pet-b');
+ assert.deepEqual(f.calls,[['appointment','customer_id','owner']]);
+});

@@ -1119,11 +1119,16 @@ rowActions:Object.fromEntries(['service_items','care_logs'].map(kind=>[kind,{ena
         window.PawpalDataStore?.invalidate('services:carelogs:'+booking.dbId);
         window.PawpalDataStore?.invalidate('dashboard:*');
         window.PawpalDataStore?.emitMutation({entity:'appointment',type:'UPDATE',id:booking.dbId});
-        await PawpalServices.loadServicesData({force:true,forceStaff:false,prefetch:false});
-        const current=await PawpalServices.ensureBooking(booking.dbId,{force:true});
-        if(current){const logs=await PawpalServices.fetchBookingCareLogs(current.dbId,{force:true});current.careLogs=logs;current.carelogs=logs;current._careLogsLoaded=true;}
-        PawpalServices.subtabs.bookings?.renderBookingsTable();PawpalServices.subtabs.bookings?.updateKPIs();
-        PawpalServices.subtabs.detail?.renderBookingDetail(booking.id);
+        await PawpalServices.loadServicesData({force:true,forceStaff:false,prefetch:false,refreshDetail:false});
+        if (![booking.id, booking.dbId].includes(PawpalServices.state.selectedBookingId)) return;
+        const [current, logs] = await Promise.all([
+            PawpalServices.ensureBooking(booking.dbId,{force:true}),
+            PawpalServices.fetchBookingCareLogs(booking.dbId,{force:true})
+        ]);
+        if(current){current.careLogs=logs;current.carelogs=logs;current._careLogsLoaded=true;}
+        if ([booking.id, booking.dbId].includes(PawpalServices.state.selectedBookingId)) {
+            PawpalServices.subtabs.detail?.renderBookingDetail(booking.id);
+        }
     }
     PawpalServices.closeHotelStay=async function(booking){
         await performBookingWrite(booking,async db=>{
@@ -1132,7 +1137,7 @@ rowActions:Object.fromEntries(['service_items','care_logs'].map(kind=>[kind,{ena
         });
     };
     const pendingWrites=new Set();
-    async function performBookingWrite(booking,operation,{waitForRefresh=true}={}) {
+    async function performBookingWrite(booking,operation) {
         if(pendingWrites.has(booking.dbId))throw Error('Đang lưu hồ sơ, vui lòng chờ.');
         pendingWrites.add(booking.dbId);
         try {
@@ -1142,9 +1147,15 @@ rowActions:Object.fromEntries(['service_items','care_logs'].map(kind=>[kind,{ena
             throw error;
         }
         const refresh = refreshBooking(booking).finally(() => pendingWrites.delete(booking.dbId));
-        if (waitForRefresh) await refresh;
-        else void refresh.catch(error => console.warn('[PawpalServices] Làm mới hồ sơ sau khi lưu:', error));
+        void refresh.catch(error => console.warn('[PawpalServices] Làm mới hồ sơ sau khi lưu:', error));
     }
+    PawpalServices.updateBooking = (booking, action, value, reason) => performBookingWrite(booking, async db => {
+        const {data, error} = await db.rpc('update_admin_service_booking', {
+            p_id: booking.dbId, p_expected_updated_at: booking.updatedAt, p_action: action, p_value: value, p_reason: reason
+        });
+        if (error) throw error;
+        if (data !== booking.dbId) throw Error('Không xác minh được thay đổi của lịch hẹn.');
+    });
     const requestIds=new Map();
     function requestId(key,payload) {
         const signature=JSON.stringify(payload),prior=requestIds.get(key);
@@ -1170,7 +1181,7 @@ rowActions:Object.fromEntries(['service_items','care_logs'].map(kind=>[kind,{ena
         const key=booking.dbId+':ticket',id=requestId(key,{reviewId,description});
         const {data,error}=await window.getSupabaseClient().rpc('create_admin_service_ticket',{p_id:id,p_appointment_id:booking.dbId,p_review_id:reviewId||null,p_description:description.trim()});
         if(error)throw error;if(data!==id)throw Error('Không xác minh được phiếu đã lưu.');
-        await PawpalServices.loadReviewsData({force:true});requestIds.delete(key);return id;
+        requestIds.delete(key);return id;
     };
     PawpalServices.saveBookingRecord=async function(booking,kind,record) {
         const {recordedAt,updatedAt,staffName,intakeRecordedAt,total,mediaRecordId,...details}=record;
@@ -1181,7 +1192,7 @@ rowActions:Object.fromEntries(['service_items','care_logs'].map(kind=>[kind,{ena
             if(error)throw error;
             if(data!==id)throw Error('Không xác minh được biên bản đã lưu.');
             requestIds.delete(key);
-        }, {waitForRefresh: kind !== 'handover'});
+        });
     };
     PawpalServices.changeCharge=async function(booking,id,action,details={}) {
         await performBookingWrite(booking,async db=>{
@@ -1896,7 +1907,7 @@ rowActions:Object.fromEntries(['service_items','care_logs'].map(kind=>[kind,{ena
         if(!Array.isArray(data?.exportRows))throw Error('invalid_booking_export');
         return data.exportRows;
     };
-    async function loadServicesData({force=false,forceStaff=force,prefetch=false,filters,page,render=true,loadStaff=true}={}){
+    async function loadServicesData({force=false,forceStaff=force,prefetch=false,filters,page,render=true,loadStaff=true,refreshDetail=true}={}){
         const db=window.getSupabaseClient?.()||window.SupabaseClient,state=PawpalServices.state;
         if(!db){state.loadError='Không thể kết nối cơ sở dữ liệu.';return false;}
         if(force)window.PawpalDataStore?.invalidate('services:bookings*');
@@ -1925,7 +1936,7 @@ rowActions:Object.fromEntries(['service_items','care_logs'].map(kind=>[kind,{ena
         }catch(error){if(version!==bookingReadVersion)return null;state.loadError='Không thể tải dữ liệu dịch vụ. Vui lòng thử lại.';state.pageBookings=[];console.error('[PawpalServices] Booking page:',error);}
         if(render){PawpalServices.subtabs.bookings?.renderBookingsTable({skipFetch:true});PawpalServices.subtabs.bookings?.renderUpcomingBar();PawpalServices.subtabs.bookings?.updateKPIs();}
         const selectedBookingId=state.selectedBookingId;
-        if(!state.loadError&&selectedBookingId&&document.getElementById('subtab-tab-service-detail')?.classList.contains('active')){
+        if(refreshDetail&&!state.loadError&&selectedBookingId&&document.getElementById('subtab-tab-service-detail')?.classList.contains('active')){
             await ensureBooking(selectedBookingId,{force}).catch(error=>console.warn('[PawpalServices] Booking detail:',error));
         }
         if(render)await staffRequest;

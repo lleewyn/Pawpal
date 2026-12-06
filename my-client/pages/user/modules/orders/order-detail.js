@@ -38,9 +38,10 @@ function render(){
     const statusBadge=document.getElementById('order-status-badge');
     if(statusBadge)statusBadge.className='admin-badge '+({cancelled:'status-cancelled',completed:'status-completed',delivered:'status-completed',shipping:'status-shipping'}[o.status]||'status-placed');
     text('receiver-name',o.shipping?.name||'—');text('receiver-phone',o.shipping?.phone||'—');text('receiver-address',o.shipping?.address||'—');
-    text('payment-method',o.paymentMethodName||'Chưa xác định');
+    const noPaymentDue=Number(o.pricing.grandTotal)===0;
+    text('payment-method',noPaymentDue?'Không áp dụng':o.paymentMethodName||'Chưa xác định');
     const paymentLabels={paid:'Đã thanh toán',partial:'Đã thanh toán một phần',cancelled:'Đơn đã hủy',pending_payment:'Chưa thanh toán'};
-    text('payment-status',Number(o.pricing.grandTotal)===0?'Không thu thêm tiền':paymentLabels[o.paymentStatus]||'Chưa thanh toán');
+    text('payment-status',noPaymentDue?'Không thu thêm tiền':paymentLabels[o.paymentStatus]||'Chưa thanh toán');
     const products=document.getElementById('products-list');
     if(products)products.innerHTML=(o.products||[]).map(p=>`<div class="product-item"><img src="${escapeHtml(p.image || '/assets/images/shop/products/placeholder.webp')}" alt="${escapeHtml(p.name)}" class="product-item-img" loading="lazy" onerror="this.onerror=null; this.src='/assets/images/shop/products/placeholder.webp';"><div class="product-item-info"><h4 class="product-item-name">${escapeHtml(p.name)}</h4><p class="product-item-variant">${escapeHtml(p.sku||'')}</p><p class="product-item-meta">Số lượng ${Number(p.quantity)}</p></div><div class="product-item-price">${money(p.total)}</div></div>`).join('')||'<p>Đơn hàng chưa có dòng sản phẩm.</p>';
     text('subtotal',money(o.pricing.subtotal));text('shipping-fee',money(o.pricing.shippingFee));text('discount',money(o.pricing.discount));text('total',money(o.pricing.grandTotal));

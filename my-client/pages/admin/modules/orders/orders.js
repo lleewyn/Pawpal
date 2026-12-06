@@ -347,21 +347,9 @@ toolbars:{"orders":(ctx)=>{const {el,go,tools}=ctx;
    const redemptions=o.redemptions||[];
    const paymentStatus=collected>=amount&&amount>0?'paid':collected>0?'partial':gross>0&&refunds>=gross?'refunded':'unpaid';
    const activePayments=payments.length>0?payments:allPayments;
-   let methods=[...new Set(activePayments.map(p=>one(p.method)?.name||one(p.method)?.short_name).filter(Boolean))];
-   let method=methods.join(' và ');
-   if(!method){
-    try{
-     const localOrders=JSON.parse(localStorage.getItem('pawpal_orders')||'[]');
-     const matched=localOrders.find(lo=>lo.id===o.order_code||lo.orderId===o.order_code||lo.id===o.id||lo.orderId===o.id);
-     if(matched?.payment?.method || matched?.paymentMethod){
-      const mCode=String(matched.payment?.method || matched.paymentMethod).toLowerCase();
-      const map={cod:'Tiền mặt khi nhận hàng (COD)',cash:'Tiền mặt khi nhận hàng (COD)',vnpay:'Cổng thanh toán VNPay QR',momo:'Ví điện tử MoMo',bank:'Chuyển khoản trực tiếp ngân hàng Vietcombank',bank_transfer:'Chuyển khoản trực tiếp ngân hàng Vietcombank',vietqr:'Chuyển khoản VietQR'};
-      method=map[mCode]||mCode;
-     }
-    }catch(_){}
-   }
-   const paymentMethod=methods.length>1?'mixed':/tiền mặt|cod/i.test(method)?'cash':/chuyển khoản|VietQR|bank/i.test(method)?'bank_transfer':/MoMo/i.test(method)?'momo':/VNPay/i.test(method)?'vnpay':'cash';
-   if(!method)method='Tiền mặt khi nhận hàng (COD)';
+   const methods=[...new Set(activePayments.map(p=>one(p.method)?.name||one(p.method)?.short_name).filter(Boolean))];
+   const method=methods.join(' và ') || (amount===0?'Không áp dụng':'Chưa ghi nhận');
+   const paymentMethod=methods.length>1?'mixed':/tiền mặt|cash|cod/i.test(method)?'cash':/chuyển khoản|VietQR|bank/i.test(method)?'bank_transfer':/MoMo/i.test(method)?'momo':/VNPay/i.test(method)?'vnpay':'unknown';
    const items=o.lines.map(d=>({id:d.id,lineId:d.id,variant_id:d.product_variant_id,sku:d.sku_snapshot,name:d.product_name_snapshot,spec:spec(d.variant?.product?.specs),price:Number(d.unit_price),quantity:Number(d.quantity),discount:Number(d.discount_amount),total:Number(d.unit_price)*Number(d.quantity)-Number(d.discount_amount),image:images(d.variant?.media)[0]||''}));
    const rmaInfo=r?{id:r.id,requestId:r.id,solutionType:r.return_type,solutionTypeName:({refund:'Hoàn tiền',return:'Trả hàng',exchange:'Đổi hàng'})[r.return_type]||'Cần đối soát',reason:r.reason,reasonText:r.reason,restockAction:'',restockText:'Xem sổ kho để đối chiếu',refundMethod:'',refundAmount:returnsTotal,refundText:returnsTotal>0?'Đã ghi nhận hoàn tiền':'Chưa ghi nhận hoàn tiền',items:r.lines.map(v=>({sku:v.line?.sku_snapshot||'',name:v.line?.product_name_snapshot||'',quantity:v.quantity,price:v.line?.unit_price??null,variant_id:v.line?.product_variant_id,sales_order_detail_id:v.sales_order_detail_id})),note:r.description||'',createdAt:r.created_at,status:r.request_status}:null;
    const hasOpenReturn=requests.some(v=>['pending','approved'].includes(v.request_status));

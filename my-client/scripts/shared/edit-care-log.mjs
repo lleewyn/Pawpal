@@ -10,10 +10,10 @@ export function bindEditCareLog({ modal, services, db, fetchImpl = fetch, confir
     const toast=(text,type='warning')=>services.showToast(text,type);
     const current=epoch=>epoch===generation&&modal.classList.contains('active');
     const lock=value=>{fields.forEach(field=>field.disabled=value);save.disabled=value||!ready;remove.disabled=value||!ready||!!context?.hasMedia;};
-    function close(){generation++;ready=false;modal.classList.remove('active');editor.close();lock(busy);}
+    function close(){generation++;ready=false;modal.classList.remove('active');if(!busy)editor.close();lock(busy);}
     modal.addEventListener('click',event=>{if(event.target===modal||event.target.closest('[data-close-modal="'+modal.id+'"]'))close();});
     modal.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}});
-    new MutationObserver(()=>{if(!modal.classList.contains('active')&&ready){generation++;ready=false;editor.close();}}).observe(modal,{attributes:true,attributeFilter:['class']});
+    new MutationObserver(()=>{if(!modal.classList.contains('active')&&ready){generation++;ready=false;if(!busy)editor.close();}}).observe(modal,{attributes:true,attributeFilter:['class']});
     window.addEventListener('hashchange',close);
     el('formEditCarelogStep').addEventListener('submit',event=>event.preventDefault());
     async function open(booking,log){
@@ -46,7 +46,8 @@ export function bindEditCareLog({ modal, services, db, fetchImpl = fetch, confir
         const originalTime=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Bangkok',hour:'2-digit',minute:'2-digit'}).format(new Date(log.recorded_at));
         const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(log.recorded_at));
         const at=time===originalTime?log.recorded_at:new Date(day+'T'+time+':00+07:00').toISOString();
-        busy=true;lock(true);
+        const saveLabel = save.textContent;
+        busy=true;lock(true);save.textContent='Đang lưu…';
         let ids=[],persistAttempted=false;
         try{
             ids=await editor.prepare();if(!current(epoch))return;
@@ -64,15 +65,15 @@ export function bindEditCareLog({ modal, services, db, fetchImpl = fetch, confir
                 }catch{}
             }
             if(current(epoch))toast('Chưa xác nhận lưu thành công. Nội dung và ảnh nháp vẫn được giữ. '+(error.mediaMessage?error.message:''),'danger');
-        }finally{busy=false;lock(!ready);}
+        }finally{busy=false;save.textContent=saveLabel;lock(!ready);if(!current(epoch))editor.close();}
     });
     remove.addEventListener('click',async()=>{
         if(busy||!ready||!context||context.hasMedia)return;
         if(!confirmDelete('Xóa vĩnh viễn nhật ký này? Thao tác không thể hoàn tác.'))return;
-        const epoch=generation,{booking,log}=context;busy=true;lock(true);
+        const epoch=generation,{booking,log}=context,removeLabel=remove.textContent;busy=true;lock(true);remove.textContent='Đang xóa…';
         try{await services.saveCareLog(booking,log,'delete',{});if(current(epoch)){toast('Đã xóa nhật ký chăm sóc.','success');close();}}
         catch{if(current(epoch))toast('Không thể xóa nhật ký. Tải lại hồ sơ để kiểm tra trạng thái.','danger');}
-        finally{busy=false;lock(!ready);}
+        finally{busy=false;remove.textContent=removeLabel;lock(!ready);if(!current(epoch))editor.close();}
     });
     return {open,close};
 }

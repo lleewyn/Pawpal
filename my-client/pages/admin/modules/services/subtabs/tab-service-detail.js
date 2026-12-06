@@ -765,6 +765,7 @@
 
         if (btnOpenAccompanyingModal && modalAccompanying) {
             btnOpenAccompanyingModal.addEventListener('click', () => {
+                if (btnSubmitAccompanying?.disabled) return;
                 if (accompanyingCategorySelect) accompanyingCategorySelect.value = 'ALL';
                 updateAccompanyingServiceItems();
 
@@ -827,14 +828,19 @@
                 const booking = bookingsData.find(b => b.id === bookingId || b.dbId === bookingId);
                 if (booking) {
                     if (btnSubmitAccompanying.disabled) return;
+                    const saveLabel = btnSubmitAccompanying.textContent;
                     btnSubmitAccompanying.disabled = true;
+                    btnSubmitAccompanying.textContent = 'Đang lưu…';
                     try {
                         const services = (PawpalServices.state.servicesData||[]).filter(s=>s.dbId===selectedServiceId && s.status==='Đang phục vụ');
                         if (services.length!==1) throw new Error('Vui lòng chọn đúng một dịch vụ đang phục vụ.');
                         await PawpalServices.saveCharges(booking,[...(booking.charges||[]),{id:crypto.randomUUID(),kind:'service',name,amount:price,reason:note,staff,serviceId:services[0].dbId,consent:document.getElementById('accompanyingConsentConfirmed')?.checked?'confirmed':'pending'}]);
                         PawpalServices.showToast('Đã lưu dịch vụ đi cùng.');
                     } catch(err) { PawpalServices.showToast('Không thể lưu dịch vụ đi cùng: '+PawpalServices.errorMessage(err),'danger'); return; }
-                    finally { btnSubmitAccompanying.disabled=false; }
+                    finally {
+                        btnSubmitAccompanying.disabled = false;
+                        btnSubmitAccompanying.textContent = saveLabel;
+                    }
 
                     if (modalAccompanying) modalAccompanying.classList.remove('active');
                 }
@@ -978,6 +984,7 @@
         const ready=document.getElementById('notifyPickupReady');
         const errorEl=document.getElementById('notifyPickupError');
         const send=document.getElementById('btnSendNotifyPickup');
+        if (send.disabled) return;
         const form=document.getElementById('formNotifyPickup');
         form.onsubmit=e=>{e.preventDefault();return false;};
         const pet=booking.petName||'bé cưng',customer=booking.customerName||booking.customer||'quý khách';
@@ -996,16 +1003,19 @@
         ready.onchange=()=>{ready.removeAttribute('aria-invalid');errorEl.textContent='';};
         document.getElementById('btnResetNotifyTemplate').onclick=()=>{text.value=template();};
         send.onclick=async()=>{
+            if (send.disabled) return;
             errorEl.textContent='';text.removeAttribute('aria-invalid');ready.removeAttribute('aria-invalid');
             if(!text.value.trim()||text.value.trim().length>4000){errorEl.textContent='Nhập nội dung từ 1 đến 4.000 ký tự.';text.setAttribute('aria-invalid','true');text.focus();return;}
             if(!ready.checked){errorEl.textContent='Cần xác nhận bé đã sẵn sàng để đón.';ready.setAttribute('aria-invalid','true');ready.focus();return;}
+            const saveLabel = send.textContent;
             send.disabled=true;
+            send.textContent = 'Đang lưu…';
             try {
                 await PawpalServices.savePickupNotification(booking,text.value,ready.checked);
                 PawpalServices.showToast('Đã lưu thông báo nội bộ. Chưa gửi Zalo, SMS hoặc email.','success');
                 modal.classList.remove('active');modal.style.display='none';
             }catch(error){errorEl.textContent=PawpalServices.errorMessage(error);}
-            finally{send.disabled=false;}
+            finally{send.disabled=false;send.textContent=saveLabel;}
         };
         modal.style.removeProperty('display');modal.classList.add('active');
         modal.querySelector('.admin-modal-card').scrollTop=0;

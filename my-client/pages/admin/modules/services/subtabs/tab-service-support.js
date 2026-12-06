@@ -18,9 +18,23 @@
     el('btnSaveServiceTicket').onclick=async()=>{
         if(busy||!current)return;const description=el('serviceTicketDescription').value.trim();el('serviceTicketError').textContent='';
         if(description.length<2||description.length>4000){el('serviceTicketError').textContent='Nhập nội dung phản ánh từ 2 đến 4.000 ký tự.';el('serviceTicketDescription').focus();return;}
-        busy=true;el('btnSaveServiceTicket').disabled=true;
-        try{await m.saveServiceTicket(current,review?.dbId,description);await history(sequence);el('serviceTicketDescription').value='';m.subtabs.reviews?.renderReviewsTable?.();m.showToast('Đã lưu phiếu phản ánh gắn với ca dịch vụ.','success');}
+        const save = el('btnSaveServiceTicket'), saveLabel = save.textContent;
+        const textarea = el('serviceTicketDescription');
+        busy=true;save.disabled=true;save.textContent='Đang lưu…';textarea.disabled=true;
+        try {
+            await m.saveServiceTicket(current,review?.dbId,description);
+            textarea.value='';
+            m.showToast('Đã lưu phiếu phản ánh gắn với ca dịch vụ.','success');
+            const seq = ++sequence;
+            void history(seq).catch(() => {
+                if (seq === sequence) el('serviceTicketError').textContent='Chưa tải được lịch sử phiếu phản ánh.';
+            });
+            if (review) void m.loadReviewsData({force:true}).then(() => {
+                m.subtabs.reviews?.renderReviewsTable?.();
+                m.subtabs.reviews?.updateReviewKPIs?.();
+            }).catch(error => console.warn('[PawpalServices] Làm mới đánh giá:', error));
+        }
         catch(error){el('serviceTicketError').textContent=m.errorMessage(error);}
-        finally{busy=false;el('btnSaveServiceTicket').disabled=false;}
+        finally{busy=false;save.disabled=false;save.textContent=saveLabel;textarea.disabled=false;}
     };
 })();

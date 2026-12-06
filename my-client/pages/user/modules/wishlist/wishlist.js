@@ -172,7 +172,7 @@ function syncWishlistChannel(owner,id){
     stopWishlistRealtime?.();wishlistChannelKey=key;
     stopWishlistRealtime=watchCustomerTables(db,owner,id?['wishlist','wishlist_product','wishlist_service']:['wishlist'],reason=>{
         if(reason==='change')invalidateCustomerCache('wishlist',owner);
-        return renderWishlist();
+        return renderWishlist({ background: true });
     },
         {filters:{wishlist_product:'wishlist_id=eq.'+id,wishlist_service:'wishlist_id=eq.'+id}});
 }
@@ -200,20 +200,23 @@ function bindTabs() {
     });
 }
 
-async function renderWishlist() {
+async function renderWishlist({ background = false } = {}) {
     const version = ++wishlistRenderVersion;
     const filter = currentFilter;
     const skeletonEl = document.getElementById('wishlistSkeleton');
     const container = document.querySelector('.wishlist-module-container');
-    skeletonEl?.classList.remove('d-none');
-    document.getElementById('wishlistGrid')?.classList.add('d-none');
-    document.getElementById('emptyWishlist')?.classList.add('d-none');
-    container?.setAttribute('aria-busy', 'true');
+    if (!background) {
+        skeletonEl?.classList.remove('d-none');
+        document.getElementById('wishlistGrid')?.classList.add('d-none');
+        document.getElementById('emptyWishlist')?.classList.add('d-none');
+        container?.setAttribute('aria-busy', 'true');
+    }
     let items;
     try {
         items = await getWishlistItems();
     } catch (error) {
         if (version !== wishlistRenderVersion || !container?.isConnected) return;
+        if (background) return;
         const count=document.getElementById('wishlistCount');if(count)count.textContent='0';
         console.error('[Wishlist] Không thể tải danh sách:', error);
         const grid = document.getElementById('wishlistGrid');

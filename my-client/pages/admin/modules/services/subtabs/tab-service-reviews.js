@@ -313,6 +313,7 @@
 
     // Mở modal phản hồi đánh giá
     function openReplyReviewModal(reviewId) {
+        if (document.getElementById('btnSubmitReplyReview')?.disabled || document.getElementById('btnModerateServiceReview')?.disabled) return;
         const reviewsData = PawpalServices.state?.reviewsData || [];
         const review = reviewsData.find(r => r.id === reviewId);
         const modal = document.getElementById('modalReplyReview');
@@ -368,7 +369,8 @@
                 const current=(PawpalServices.state?.reviewsData||[]).find(r=>r.id===reviewId);
                 if(!current?.reviewUpdatedAt){error.textContent='Vui lòng tải lại đánh giá trước khi lưu trạng thái.';return;}
                 const key=JSON.stringify([current.dbId,status.value,content]);if(request?.key!==key)request={key,id:crypto.randomUUID()};
-                save.disabled=true;error.textContent='';
+                const saveLabel = save.textContent;
+                save.disabled=true;save.textContent='Đang lưu…';error.textContent='';
                 try{
                     const client=window.getSupabaseClient?.()||window.SupabaseClient;
                     const result=await client.rpc('moderate_admin_service_review',{p_request:request.id,p_review:current.dbId,p_expected:current.reviewUpdatedAt,p_status:status.value,p_reason:content});
@@ -377,14 +379,23 @@
                     request=null;
                     if(modal.getAttribute('data-review-id')!==reviewId)return;
                     error.textContent='';
-                    try{await PawpalServices.loadReviewsData({force:true});renderReviewsTable();updateReviewKPIs();PawpalServices.showToast?.('Đã lưu trạng thái công bố.');}
-                    catch{PawpalServices.showToast?.('Đã lưu trạng thái. Vui lòng tải lại danh sách để đối chiếu.');}
+                    PawpalServices.showToast?.('Đã lưu trạng thái công bố.');
+                    save.textContent = 'Đang cập nhật…';
+                    try{await refreshReviews();}
+                    catch{error.textContent='Chưa tải được danh sách đánh giá mới.';}
                 }catch(failure){if(modal.getAttribute('data-review-id')===reviewId)error.textContent=failure.code==='PT409'?'Đánh giá đã thay đổi. Vui lòng mở lại để đối chiếu.':'Không thể lưu trạng thái. Kiểm tra quyền và thử lại.';}
-                finally{save.disabled=false;}
+                finally{save.disabled=false;save.textContent=saveLabel;}
             };
         }
         modal.classList.add('active');
         void loadReplyImages(review,modal);
+    }
+
+    async function refreshReviews() {
+        await PawpalServices.loadReviewsData({force:true});
+        if (PawpalServices.state.reviewLoadError) throw Error(PawpalServices.state.reviewLoadError);
+        renderReviewsTable();
+        updateReviewKPIs();
     }
 
     // Đóng modal phản hồi
@@ -529,6 +540,7 @@
         const btnSubmitReply = document.getElementById('btnSubmitReplyReview');
         if (btnSubmitReply) {
             btnSubmitReply.addEventListener('click', async () => {
+                if (btnSubmitReply.disabled) return;
                 const modal = document.getElementById('modalReplyReview');
                 const rId = modal?.getAttribute('data-review-id');
                 const text = document.getElementById('replyReviewText')?.value.trim();
@@ -547,7 +559,7 @@
                 if (!review) return;
 
                 btnSubmitReply.disabled = true;
-                btnSubmitReply.textContent = 'Đang lưu...';
+                btnSubmitReply.textContent = 'Đang lưu…';
 
                 try {
                     const client = window.getSupabaseClient ? window.getSupabaseClient() : window.SupabaseClient;
@@ -557,13 +569,11 @@
                     const {data,error}=await client.rpc('reply_admin_service_review',{p_review_id:review.dbId,p_response_id:review.responseId,p_expected_updated_at:review.responseUpdatedAt,p_text:text});
                     if(error)throw error;
                     if(!data)throw Error('Không xác minh được phản hồi đã lưu.');
-                    await PawpalServices.loadReviewsData({force:true});
-                    renderReviewsTable();
-                    updateReviewKPIs();
                     if (PawpalServices.showToast) {
                         PawpalServices.showToast('Đã gửi phản hồi đánh giá thành công!');
                     }
                     closeReplyReviewModal();
+                    void refreshReviews().catch(error => console.warn('[PawpalServices] Làm mới đánh giá:', error));
                 } catch (e) {
                     console.error('Error saving review reply:', e);
                     PawpalServices.showToast?.('Không thể lưu phản hồi: ' + (e.message || 'Lỗi kết nối'), 'danger');

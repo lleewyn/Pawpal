@@ -53,3 +53,20 @@ test('slow reads never overlap; changes arriving mid-read trigger one trailing r
   release();await new Promise(r=>setTimeout(r,350));assert.equal(reads,2);
  }finally{stop();}
 });
+
+test('repeated window focus skips recent refreshes, but real changes still refresh',async t=>{
+ const win=new EventTarget();globalThis.window=win;
+ let now=1000,callback;const reasons=[];
+ t.mock.method(Date,'now',()=>now);
+ const channel={on(_type,_filter,fn){callback=fn;return this;},subscribe(){}};
+ const stop=watchCustomerTables({channel:()=>channel,removeChannel(){}},'owner',['sales_order'],reason=>reasons.push(reason));
+ try{
+  win.dispatchEvent(new Event('focus'));
+  await new Promise(r=>setTimeout(r,350));assert.deepEqual(reasons,[]);
+  now+=16000;
+  for(let i=0;i<4;i++)win.dispatchEvent(new Event('focus'));
+  await new Promise(r=>setTimeout(r,350));assert.deepEqual(reasons,['focus']);
+  win.dispatchEvent(new Event('focus'));callback();
+  await new Promise(r=>setTimeout(r,350));assert.deepEqual(reasons,['focus','change']);
+ }finally{stop();delete globalThis.window;}
+});

@@ -13,9 +13,11 @@ let currentPetObject = null;
 let currentSessionId = null;
 let diaryHashHandler = null;
 let stopDiaryRealtime;
+let diaryLoadVersion = 0;
 
 // user.js nạp lại module mỗi lần vào trang; gỡ listener cũ để không vẽ đè nhật ký của lần trước
 export function dispose() {
+    ++diaryLoadVersion;
     diaryMediaReader?.clear();
     if (diaryHashHandler) window.removeEventListener('hashchange', diaryHashHandler);
     diaryHashHandler = null;
@@ -101,6 +103,13 @@ let isInitRunning = false;
 export async function initPetDiary() {
     if (isInitRunning) return;
     isInitRunning = true;
+    const wrapper = document.getElementById('timelineWrapper');
+    const reportLoadError = () => {
+        if (!wrapper?.isConnected) return;
+        showToast('Không thể tải nhật ký chăm sóc. Vui lòng thử lại.', 'error');
+        wrapper.textContent = 'Không thể tải nhật ký chăm sóc. Vui lòng thử lại.';
+        wrapper.setAttribute('role', 'alert');
+    };
     try {
         setupDiaryNavigation();
         setupDiaryImageModal();
@@ -134,7 +143,7 @@ export async function initPetDiary() {
     const owner = JSON.parse(localStorage.getItem('pawpal_current_user') || 'null')?.id;
     stopDiaryRealtime = watchCustomerTables(db, owner, ['care_log','care_log_media','appointment','appointment_record','pet_profile','pet_weight_history'], async () => {
         if(currentPetId && window.location.hash.includes('diary')) {
-            try { await selectAndLoadPet(currentPetId,currentSessionId,{allowDefaultFallback:false}); }
+            try { await selectAndLoadPet(currentPetId,currentSessionId,{allowDefaultFallback:false,background:true}); }
             catch (_) { showToast('Không thể cập nhật nhật ký. Vui lòng tải lại.', 'error'); }
         }
     });
@@ -148,14 +157,12 @@ export async function initPetDiary() {
     }
 
         if (targetPetId) {
-            await selectAndLoadPet(targetPetId, sessionIdFromUrl, { allowDefaultFallback: !petIdFromUrl });
+            void selectAndLoadPet(targetPetId, sessionIdFromUrl, { allowDefaultFallback: !petIdFromUrl }).catch(reportLoadError);
         } else {
             showEmptyPetState();
         }
     } catch (error) {
-        showToast('Không thể tải nhật ký chăm sóc. Vui lòng thử lại.', 'error');
-        const wrapper = document.getElementById('timelineWrapper');
-        if (wrapper) { wrapper.textContent = 'Không thể tải nhật ký chăm sóc. Vui lòng thử lại.'; wrapper.setAttribute('role', 'alert'); }
+        reportLoadError();
     } finally {
         isInitRunning = false;
     }
@@ -165,21 +172,24 @@ function setupDiaryNavigation() {
     // Điều hướng chọn bé trực quan qua pet-switch-pill trên đầu trang
 }
 
-async function renderPetSwitcherPills(activePetId) {
+async function readActivePetIds(pets) {
+    const db = window.getSupabaseClient?.() || window.SupabaseClient;
+    const owner = pets[0]?.userId;
+    if (!db || !owner) return new Set();
+    const {data, error} = await db.from('appointment').select('pet_id').eq('customer_id',owner)
+        .in('appointment_status',['in_progress','dang_thuc_hien']).in('pet_id',pets.map(pet => pet._supabaseId || pet.id));
+    if (error) throw error;
+    return new Set((data || []).map(row => row.pet_id));
+}
+
+function renderPetSwitcherPills(activePetId, pets, activeIds) {
     const pillsContainer = document.getElementById('petSwitcherPills');
     if (!pillsContainer) return;
 
-    const pets = (await getPets()).filter((pet) => !pet.isArchived);
-    if (!pets.length) {
-        pillsContainer.innerHTML = '';
-        return;
-    }
-
-    const pillsMarkup = await Promise.all(pets.map(async (pet) => {
+    const pillsMarkup = pets.filter(pet => !pet.isArchived).map(pet => {
         const isActive = String(pet.id).toLowerCase() === String(activePetId).toLowerCase();
         const avatar = pet.avatar || '/assets/images/publics/pet.png';
-        const logs = await getOrSeedTrackerLogs(pet);
-        const isLive = Boolean(logs?.currentSession && logs.currentSession.status === 'Đang thực hiện');
+        const isLive = activeIds.has(pet._supabaseId || pet.id);
         const liveTag = isLive ? `<span class="pill-live-tag">Đang spa</span>` : '';
 
         return `
@@ -189,7 +199,7 @@ async function renderPetSwitcherPills(activePetId) {
                 ${liveTag}
             </button>
         `;
-    }));
+    });
 
     pillsContainer.innerHTML = pillsMarkup.join('');
 
@@ -263,16 +273,8 @@ async function getDefaultPetIdToLoad() {
         const pets = (await getPets()).filter((pet) => !pet.isArchived);
         if (!pets || pets.length === 0) return null;
 
-        // Ưu tiên 1: Bé đang có dịch vụ 'Đang thực hiện'
-        for (const pet of pets) {
-            const logs = await getOrSeedTrackerLogs(pet);
-            if (logs?.currentSession && logs.currentSession.status === 'Đang thực hiện') {
-                return pet.id;
-            }
-        }
-
-        // Ưu tiên 2: Bé đầu tiên trong danh sách
-        return pets[0].id;
+        const activeIds = await readActivePetIds(pets).catch(() => new Set());
+        return (pets.find(pet => activeIds.has(pet._supabaseId || pet.id)) || pets[0]).id;
     } catch (e) {
         console.warn('[diary] getDefaultPetIdToLoad error:', e);
         return null;
@@ -340,11 +342,13 @@ async function showDashboardState() {
 
 window.pawpalShowDiaryDashboard = showDashboardState;
 
-async function selectAndLoadPet(petId, targetSessionId = null, { allowDefaultFallback = true } = {}) {
+async function selectAndLoadPet(petId, targetSessionId = null, { allowDefaultFallback = true, background = false } = {}) {
+    const version = ++diaryLoadVersion;
     const emptyState = document.getElementById('emptyState');
     const diaryContent = document.getElementById('diaryContent');
     const dashboardState = document.getElementById('dashboardState');
     const skeletonEl = document.getElementById('diaryLoadingSkeleton');
+    const valid = () => version === diaryLoadVersion && diaryContent?.isConnected;
 
     if (!petId) {
         await showDashboardState();
@@ -353,6 +357,7 @@ async function selectAndLoadPet(petId, targetSessionId = null, { allowDefaultFal
 
     const requestedPetId = String(petId).trim();
     const pets = await getPets();
+    if (!valid()) return;
     const pet = pets.find(p => 
         String(p.id).toLowerCase() === requestedPetId.toLowerCase() ||
         String(p.code || '').toLowerCase() === requestedPetId.toLowerCase() ||
@@ -362,6 +367,7 @@ async function selectAndLoadPet(petId, targetSessionId = null, { allowDefaultFal
     if (!pet) {
         if (allowDefaultFallback) {
             const fallbackId = await getDefaultPetIdToLoad();
+            if (!valid()) return;
             if (fallbackId && String(fallbackId) !== requestedPetId) {
                 await selectAndLoadPet(fallbackId, targetSessionId);
                 return;
@@ -393,9 +399,10 @@ async function selectAndLoadPet(petId, targetSessionId = null, { allowDefaultFal
 
     if (dashboardState) dashboardState.classList.add('d-none');
     if (emptyState) emptyState.classList.add('d-none');
-    // Giữ Skeleton hiển thị, chưa hiện diaryContent vội để tránh lộ khung rỗng
-    if (skeletonEl) skeletonEl.classList.remove('d-none');
-    if (diaryContent) diaryContent.classList.add('d-none');
+    if (!background) {
+        skeletonEl?.classList.remove('d-none');
+        diaryContent.classList.add('d-none');
+    }
 
     currentPetId = pet.id;
     currentPetObject = pet;
@@ -409,12 +416,19 @@ async function selectAndLoadPet(petId, targetSessionId = null, { allowDefaultFal
         history.replaceState(null, '', targetHash);
     }
 
-    await renderPetSwitcherPills(currentPetId);
-    await loadPetDiary(currentPetId, targetSessionId);
-
-    // KHI TOÀN BỘ DỮ LIỆU ĐÃ RENDER XONG: ẨN SKELETON VÀ HIỆN DIARYCONTENT
-    if (skeletonEl) skeletonEl.classList.add('d-none');
-    if (diaryContent) diaryContent.classList.remove('d-none');
+    void readActivePetIds(pets).catch(() => new Set()).then(activeIds => {
+        if (valid()) renderPetSwitcherPills(pet.id,pets,activeIds);
+    });
+    try {
+        await loadPetDiary(pet, targetSessionId, valid);
+    } catch (error) {
+        if (valid()) throw error;
+    } finally {
+        if (valid()) {
+            skeletonEl?.classList.add('d-none');
+            diaryContent.classList.remove('d-none');
+        }
+    }
 }
 
 window.selectAndLoadPet = selectAndLoadPet;
@@ -423,18 +437,13 @@ window.selectAndLoadPet = selectAndLoadPet;
    3. TẢI VÀ ĐỒNG BỘ DỮ LIỆU NHẬT KÝ (MULTI-SOURCE SYNC)
    ========================================================================== */
 
-async function loadPetDiary(petId, targetSessionId = null) {
-    const pets = await getPets();
-    const pet = pets.find(p => String(p.id) === String(petId));
-    if (!pet) {
-        showToast('Không tìm thấy thông tin bé cưng', 'error');
-        return;
-    }
+async function loadPetDiary(pet, targetSessionId, valid) {
     currentPetObject = pet;
     updateDiaryBreadcrumb(pet.name);
 
     // 1. Thử đồng bộ từ Supabase nếu có client
-    const logs = await syncPetDiaryFromSupabase(pet);
+    const logs = await syncPetDiaryFromSupabase(pet, valid);
+    if (!valid()) return;
     liveDiaryState[pet.id] = logs;
 
     const { currentSession, history = [] } = logs;
@@ -471,7 +480,7 @@ async function loadPetDiary(petId, targetSessionId = null) {
     }
 }
 
-async function syncPetDiaryFromSupabase(pet) {
+async function syncPetDiaryFromSupabase(pet, valid = () => true) {
     const db = window.getSupabaseClient ? window.getSupabaseClient() : window.SupabaseClient;
     if (!db) throw new Error('Không thể kết nối nhật ký.');
 
@@ -494,6 +503,7 @@ async function syncPetDiaryFromSupabase(pet) {
         }
 
         const { data: apptRows, error: apptErr } = await apptQuery;
+        if (!valid()) return;
         if (apptErr) throw apptErr;
         if (!apptRows?.length) return {currentSession:null,history:[]};
 
@@ -523,6 +533,7 @@ async function syncPetDiaryFromSupabase(pet) {
             ['Đã tiếp nhận', 'Đang thực hiện', 'Hoàn thành'].includes(mapAppointmentStatus(apt.appointment_status)));
         const entries = [...(data || [])];
         for (let i = 0; i < checkedIn.length; i += 3) {
+            if (!valid()) return;
             const batches = await Promise.all(checkedIn.slice(i, i + 3).map(async apt => {
                 const { data: execution, error } = await db.rpc('own_service_booking_execution', { p_booking: apt.id });
                 if (error) throw error;
@@ -540,6 +551,7 @@ async function syncPetDiaryFromSupabase(pet) {
         }
         entries.sort((a, b) => new Date(b.recorded_at) - new Date(a.recorded_at));
         if (!entries.length) return {currentSession:null,history:[]};
+        if (!valid()) return;
 
         diaryMediaReader ||= createCareMediaReader(db);
         const media = await diaryMediaReader.read(entries.flatMap(log => log.care_log_media || []));

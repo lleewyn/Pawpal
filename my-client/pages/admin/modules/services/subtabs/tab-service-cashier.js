@@ -67,13 +67,17 @@
         const details={amount,reason,method_id:method.id,reference:method.requires_reference?reference:'',confirmed:true};
         if(action==='refund'){details.payment_id=el('cashierPayment').value;if(!details.payment_id){el('cashierError').textContent='Chọn khoản thu gốc cần hoàn.';return;}}
         if(action==='refund'){const plan=previewRefund();if(!plan||plan.error){el('cashierError').textContent=plan?.error||'Chọn khoản thu để đối soát.';return;}details.loyalty_confirmed=true;}
-        busy=true;el('btnSaveServiceMoney').disabled=true;const current=session;
+        const save = el('btnSaveServiceMoney'), saveLabel = save.textContent, current = session;
+        busy=true;save.disabled=true;save.textContent='Đang lưu…';
         try{
             await m.saveServiceMoney(booking,context,action,details);
+            context = null;
+            el('cashierReason').value='';el('cashierReference').value='';el('cashierConfirmed').checked=false;
             m.showToast(action==='refund'?'Đã ghi nhận hoàn tiền thực tế.':'Đã ghi nhận tiền thực nhận.','success');
-            booking=m.state.bookingsData.find(b=>b.dbId===booking.dbId)||booking;
-            await load(current);el('cashierReason').value='';el('cashierReference').value='';
+            save.textContent='Đang cập nhật…';
+            try { await load(current); }
+            catch { el('cashierError').textContent='Chưa tải được giao dịch mới. Mở lại Thu ngân để đối soát.'; }
         }catch(error){el('cashierError').textContent=m.errorMessage(error);}
-        finally{busy=false;previewRefund();}
+        finally{busy=false;save.textContent=saveLabel;previewRefund();}
     };
 })();

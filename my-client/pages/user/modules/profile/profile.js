@@ -918,6 +918,24 @@ export async function init() {
             window.setUserSubBreadcrumb('', 'profile');
         }
 
+        const current = () => generation === profileGeneration && getCurrentUser()?.id === user.id;
+        const petsCount = document.getElementById('statPetsCount');
+        const petsPanel = document.getElementById('myPetsContainerHorizontal');
+        const ordersPanel = document.getElementById('recentOrdersContainer');
+        const panelsReady = Promise.allSettled([
+            loadMyPets(user).catch(error => {
+                if (!current()) return;
+                console.warn('[Profile] Lỗi tải thú cưng:', error);
+                if (petsCount) petsCount.textContent = '—';
+                if (petsPanel) petsPanel.textContent = 'Không thể tải danh sách bé cưng.';
+            }).finally(() => petsCount?.classList.add('profile-data-ready')),
+            loadUpcomingBooking(user),
+            loadRecentOrders(user).finally(() => {
+                ordersPanel?.setAttribute('aria-busy', 'false');
+                ordersPanel?.classList.add('profile-data-ready');
+            })
+        ]);
+
         // Đồng bộ thời gian thực từ Supabase Live Database trước khi render để tránh giật giao diện
         if (window.getSupabaseClient || window.SupabaseClient) {
             try {
@@ -936,22 +954,8 @@ export async function init() {
         initProfileEditModal(user);
         profileModal = document.getElementById('profileEditModal');
         ['welcomeName', 'statPoints', 'statAccountType', 'profileName', 'profileEmail', 'profilePhone', 'profileAddress'].forEach(id => document.getElementById(id)?.classList.add('profile-data-ready'));
-        await Promise.allSettled([
-            loadMyPets(user).catch(error => {
-                console.warn('[Profile] Lỗi tải thú cưng:', error);
-                const count = document.getElementById('statPetsCount');
-                if (count) count.textContent = '—';
-                const pets = document.getElementById('myPetsContainerHorizontal');
-                if (pets) pets.textContent = 'Không thể tải danh sách bé cưng.';
-            }).finally(() => document.getElementById('statPetsCount')?.classList.add('profile-data-ready')),
-            loadUpcomingBooking(user),
-            loadRecentOrders(user).finally(() => {
-                const orders = document.getElementById('recentOrdersContainer');
-                orders?.setAttribute('aria-busy', 'false');
-                orders?.classList.add('profile-data-ready');
-            })
-        ]);
-        if (generation === profileGeneration && getCurrentUser()?.id === user.id) watchProfile(user);
+        // Side panels own their loading state and capture their mounted containers.
+        void panelsReady.then(() => { if (current()) watchProfile(user); });
     } finally {
         isInitRunning = false;
     }

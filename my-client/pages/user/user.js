@@ -130,9 +130,9 @@
     const moduleHtmlCache = new Map();
     const routePreviewCache = new Map();
     let displayedRouteKey = null;
-    const assetVersion = 'account-20261124-customer-loading';
+    const assetVersion = 'account-20261206-loading';
     function routeCacheKey(routeKey) {
-        return `${portalOwner}:${routeKey}:${window.location.hash.split('?')[1] || ''}`;
+        return `${portalOwner}:${routeKey}:${window.location.hash || window.location.search}`;
     }
 
     function loadModuleHtml(path) {
@@ -476,9 +476,12 @@
     // 7. Hàm chính: Tải module
     async function loadModule(routeKey) {
         if (currentOwner() !== portalOwner) return;
-        const ticket = moduleRenderer.begin();
         const contentContainer = document.getElementById('userAppContent');
         if (!contentContainer) return;
+        const nextRouteKey = routeCacheKey(routeKey);
+        if (displayedRouteKey === nextRouteKey) return;
+        const ticket = moduleRenderer.begin();
+        cancelPendingStyle?.();
         preloadRouteAssets(routeKey);
         if (displayedRouteKey && contentContainer.getAttribute('aria-busy') !== 'true') {
             const view = contentContainer.querySelector('.user-module-view');
@@ -491,7 +494,6 @@
         }
         activeModuleDispose?.();
         activeModuleDispose = null;
-        const nextRouteKey = routeCacheKey(routeKey);
         displayedRouteKey = nextRouteKey;
         document.getElementById('userRoutePreview')?.remove();
         const cachedPreview = routePreviewCache.get(nextRouteKey);
@@ -520,9 +522,10 @@
         if (config.modulePath) {
             try {
                 {
-                    const html = await loadModuleHtml(config.modulePath);
-                    if (!moduleRenderer.isCurrent(ticket)) return;
-                    if (config.moduleCss) await loadModuleCss(config.moduleCss);
+                    const [html] = await Promise.all([
+                        loadModuleHtml(config.modulePath),
+                        config.moduleCss ? loadModuleCss(config.moduleCss) : null
+                    ]);
                     if (!moduleRenderer.isCurrent(ticket)) return;
                     await moduleRenderer.commit(ticket, async () => {
                         contentContainer.innerHTML = `<div class="user-module-view">${html}</div>`;
@@ -553,6 +556,7 @@
 
         // Trường hợp không tìm thấy
         await moduleRenderer.commit(ticket, () => {
+            displayedRouteKey = null;
             contentContainer.setAttribute('aria-busy', 'false');
             contentContainer.innerHTML = `
             <div class="card p-5 text-center border-0 shadow-sm rounded-4" role="status">
