@@ -1222,40 +1222,100 @@
         document.getElementById('modalDispatchManifest')?.classList.add('active');
     };
 
-    window.PawpalOrdersModule.openReturnRefundModal = function(orderId) {
+    let rmaOpenVersion = 0;
+    window.PawpalOrdersModule.openReturnRefundModal = async function(orderId) {
+        if (state.rmaSaving) return;
         const order = (state.orders || []).find(o => o.id === orderId || o.rawId === orderId);
         if (!order) {
             showToast('Không tìm thấy đơn hàng cần tạo đổi trả (RMA)!', 'warning');
             return;
         }
 
+        const version = ++rmaOpenVersion;
+        const modal = document.getElementById('modalReturnRefund');
+        const save = document.getElementById('btnSubmitRmaTicket');
+        const remainingMessage = document.getElementById('rmaAvailability');
+        const existingButton = document.getElementById('btnOpenPendingRma');
+        const errorMessage = document.getElementById('rmaSaveError');
+        const tbody = document.getElementById('rmaItemsTableBody');
         document.getElementById('formReturnRefund').reset();
-        state.rmaOrderSnapshot=structuredClone(order);state.rmaRequestId=crypto.randomUUID();state.rmaReturnId=crypto.randomUUID();
-        document.querySelector('#modalReturnRefund .rma-order-summary-box').style.cssText='background:transparent;border:none;padding:0;margin-bottom:16px;';
+        document.getElementById('rmaSolutionType').dispatchEvent(new Event('change'));
+        state.rmaOrderSnapshot = null;
+        save.disabled = true;
+        existingButton.hidden = true;
+        existingButton.onclick = null;
+        errorMessage.hidden = true;
+        tbody.replaceChildren();
+        remainingMessage.textContent = 'Đang kiểm tra số lượng còn được đổi trả…';
+        remainingMessage.hidden = false;
+        modal.querySelector('.rma-order-summary-box').style.cssText='background:transparent;border:none;padding:0;margin-bottom:16px;';
         state.selectedOrderId = order.id;
         const codeEl = document.getElementById('rmaOrderTargetCode');
         const custEl = document.getElementById('rmaCustomerName');
         const totalEl = document.getElementById('rmaOrderTotal');
-        const tbody = document.getElementById('rmaItemsTableBody');
-
         if (codeEl) codeEl.textContent = order.id;
         if (custEl) custEl.textContent = `${order.customerName} (${order.phone})`;
         if (totalEl) totalEl.textContent = formatVND(order.total);
 
-        if(tbody){
-            tbody.replaceChildren();
-            for(const p of order.products){
+        modal.classList.add('active');
+        try {
+            const [freshOrder] = await window.PawpalOrderV1.orders({id: order.rawId});
+            if (version !== rmaOpenVersion || !modal.classList.contains('active')) return;
+            if (!freshOrder || !['completed','delivered','returned'].includes(freshOrder.rawStatus)) {
+                remainingMessage.textContent = 'Trạng thái đơn hiện tại chưa cho phép đổi trả.';
+                return;
+            }
+
+            const requests = freshOrder.returnRequests || [];
+            const reservedByLine = new Map();
+            // Match the quantities counted by validate_return_line in Supabase.
+            for (const request of requests) {
+                if (['cancelled', 'rejected'].includes(request.request_status)) continue;
+                for (const line of request.lines) {
+                    const id = line.sales_order_detail_id;
+                    reservedByLine.set(id, (reservedByLine.get(id) || 0) + Number(line.quantity));
+                }
+            }
+            let hasRemaining = false;
+            for (const p of freshOrder.products) {
+                const lineId = p.lineId || p.id;
+                const remaining = Math.max(0, p.quantity - (reservedByLine.get(lineId) || 0));
+                hasRemaining ||= remaining > 0;
                 const row=document.createElement('tr');
-                const choose=document.createElement('td'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.className='rma-item-select-checkbox';checkbox.dataset.lineId=p.id;checkbox.dataset.sku=p.sku;choose.append(checkbox);
+                const choose=document.createElement('td'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.className='rma-item-select-checkbox';checkbox.dataset.lineId=lineId;checkbox.disabled=remaining===0;checkbox.setAttribute('aria-label','Chọn '+p.name);choose.append(checkbox);
                 const name=document.createElement('td');name.textContent=p.name+' - '+p.sku;
+                const availability = document.createElement('div');
+                availability.style.cssText = 'color:var(--text-muted);font-size:11.5px;margin-top:2px';
+                availability.textContent = remaining > 0 ? `Còn được đổi trả ${remaining}` : 'Đã có phiếu cho toàn bộ số lượng';
+                name.append(availability);
                 const quantity=document.createElement('td');quantity.textContent=p.quantity;
-                const count=document.createElement('td'),input=document.createElement('input');input.type='number';input.className='admin-input rma-item-qty-input';input.value=p.quantity;input.min=1;input.max=p.quantity;input.step=1;count.append(input);
+                const count=document.createElement('td'),input=document.createElement('input');input.type='number';input.className='admin-input rma-item-qty-input';input.value=remaining;input.min=remaining>0?1:0;input.max=remaining;input.step=1;input.disabled=remaining===0;input.setAttribute('aria-label','Số lượng trả '+p.name);count.append(input);
                 const price=document.createElement('td');price.textContent=formatVND(p.price);
                 row.append(choose,name,quantity,count,price);tbody.append(row);
             }
-        }
 
-        document.getElementById('modalReturnRefund')?.classList.add('active');
+            state.rmaOrderSnapshot = freshOrder;
+            state.rmaRequestId = crypto.randomUUID();
+            state.rmaReturnId = crypto.randomUUID();
+            save.disabled = !hasRemaining;
+            remainingMessage.hidden = hasRemaining;
+            if (!hasRemaining) {
+                remainingMessage.textContent = 'Đơn không còn số lượng để tạo phiếu mới. Kiểm tra các phiếu đổi trả trong hồ sơ đơn.';
+                const pending = requests.filter(request => ['pending', 'approved'].includes(request.request_status)
+                    && !(Array.isArray(request.replacement) ? request.replacement.length : request.replacement));
+                if (pending.length === 1) {
+                    existingButton.hidden = false;
+                    existingButton.onclick = () => {
+                        modal.classList.remove('active');
+                        PawpalOrders.openSalesReturnReceipt(freshOrder.rawId, pending[0].id, freshOrder);
+                    };
+                }
+            }
+        } catch (error) {
+            if (version !== rmaOpenVersion || !modal.classList.contains('active')) return;
+            remainingMessage.textContent = 'Chưa tải được số lượng đổi trả. Vui lòng đóng và mở lại.';
+            console.warn('[Orders] RMA availability:', error);
+        }
     };
 
     window.PawpalOrdersModule.openRmaTicket = function(orderId) {

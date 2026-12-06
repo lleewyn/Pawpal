@@ -2466,6 +2466,10 @@
     padding: 4px;
 }
 
+.orders-module #btnOpenPendingRma[hidden] {
+    display: none;
+}
+
 .orders-module #formReturnRefund .rma-radio-label {
     background: transparent;
     border: none;

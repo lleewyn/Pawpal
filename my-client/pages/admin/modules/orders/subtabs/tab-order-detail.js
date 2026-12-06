@@ -325,24 +325,57 @@
 
         // Xác nhận tạo phiếu RMA
         document.getElementById('btnSubmitRmaTicket')?.addEventListener('click', async event => {
-            const order=state.rmaOrderSnapshot;if(!order)return;
-            const lines=[...document.querySelectorAll('.rma-item-select-checkbox:checked')].map(cb=>({line_id:cb.dataset.lineId,quantity:Number(cb.closest('tr').querySelector('.rma-item-qty-input').value)}));
+            const order = state.rmaOrderSnapshot;
+            const save = event.currentTarget;
+            if (!order || save.disabled || state.rmaSaving) return;
+            const modal = document.getElementById('modalReturnRefund');
+            const errorField = document.getElementById('rmaSaveError');
+            const showError = message => { errorField.textContent = message; errorField.hidden = false; };
+            errorField.hidden = true;
+            const choices = [...modal.querySelectorAll('.rma-item-select-checkbox:checked:not(:disabled)')];
+            if (!choices.length) { showError('Chọn ít nhất một sản phẩm còn được đổi trả.'); return; }
+            const lines = [];
+            for (const choice of choices) {
+                const input = choice.closest('tr').querySelector('.rma-item-qty-input');
+                const quantity = input.valueAsNumber;
+                if (!Number.isInteger(quantity) || quantity < 1 || quantity > Number(input.max)) {
+                    showError(`Nhập số lượng trả từ 1 đến ${input.max} cho sản phẩm đã chọn.`);
+                    input.focus();
+                    return;
+                }
+                lines.push({line_id: choice.dataset.lineId, quantity});
+            }
             const received=document.getElementById('rmaReceivedConfirmed').checked;
             const saleable=document.querySelector('[name="rmaRestockAction"]:checked')?.value==='restock';
             if(received&&document.querySelector('[name="rmaRestockAction"]:checked')?.value==='pending'){showToast('Vui lòng chọn kết quả kiểm định hàng đã nhận.','warning');return;}
             if(saleable&&!received){showToast('X\u00e1c nh\u1eadn \u0111\u00e3 nh\u1eadn v\u00e0 ki\u1ec3m \u0111\u1ecbnh h\u00e0ng tr\u01b0\u1edbc khi nh\u1eadp kho.','warning');return;}
             const reason=document.getElementById('rmaReasonSelect').selectedOptions[0].textContent;
-            event.currentTarget.disabled=true;
+            const saveLabel = save.textContent;
+            const returnId = state.rmaReturnId;
+            state.rmaSaving = true;
+            save.disabled = true;
+            save.textContent = 'Đang lưu…';
             try {
-                const {error}=await window.getSupabaseClient().rpc('save_admin_sales_return',{p_request_id:state.rmaRequestId,p_return_id:state.rmaReturnId,p_order_id:order.rawId,p_expected_updated_at:order.updatedAt,p_action:'create',p_details:{lines,reason,type:document.getElementById('rmaSolutionType').value,note:document.getElementById('rmaInternalNote').value.trim(),received,inspected:received,saleable}});
+                const {data,error}=await window.getSupabaseClient().rpc('save_admin_sales_return',{p_request_id:state.rmaRequestId,p_return_id:returnId,p_order_id:order.rawId,p_expected_updated_at:order.updatedAt,p_action:'create',p_details:{lines,reason,type:document.getElementById('rmaSolutionType').value,note:document.getElementById('rmaInternalNote').value.trim(),received,inspected:received,saleable}});
                 if(error)throw error;
-                document.getElementById('modalReturnRefund').classList.remove('active');
-                await PawpalOrders.fetchOrdersData({force:true});await PawpalOrders.fetchProductsData({force:true});
-                showToast('\u0110\u00e3 l\u01b0u y\u00eau c\u1ea7u \u0111\u1ed5i tr\u1ea3. Ho\u00e0n ti\u1ec1n \u0111\u01b0\u1ee3c ghi ri\u00eang t\u1ea1i thu ng\u00e2n.');
-            }catch(error){showToast(error.message==='Returned quantity exceeds sold quantity'
-                ? 'Số lượng đổi trả vượt mức còn đủ điều kiện của sản phẩm.'
-                : error.message,'danger');}
-            finally{document.getElementById('btnSubmitRmaTicket').disabled=false;}
+                if (data !== returnId) throw Error('Chưa xác nhận được phiếu đổi trả đã lưu.');
+                modal.classList.remove('active');
+                showToast('Đã lưu yêu cầu đổi trả. Hoàn tiền được ghi riêng tại thu ngân.');
+                void Promise.all([
+                    PawpalOrders.fetchOrdersData({force:true}),
+                    received && saleable ? PawpalOrders.fetchProductsData({force:true}) : null
+                ]).catch(error => console.warn('[Orders] Làm mới sau khi lưu đổi trả:', error));
+            } catch (error) {
+                if (error.message === 'Returned quantity exceeds sold quantity' || error.message === 'sales_order_changed') {
+                    showError('Đơn hàng hoặc phiếu đổi trả đã thay đổi. Đóng và mở lại để kiểm tra số lượng mới nhất.');
+                } else {
+                    showError(error.message || 'Không thể lưu phiếu đổi trả. Vui lòng thử lại.');
+                }
+            } finally {
+                state.rmaSaving = false;
+                save.disabled = false;
+                save.textContent = saveLabel;
+            }
         });
     }
 
@@ -392,9 +425,9 @@
    root.append(section);
   }
  };
- m.openSalesReturnReceipt=(orderId,returnId)=>{
+ m.openSalesReturnReceipt=(orderId,returnId,freshOrder)=>{
   if(busy)return;
-  const order=m.state.orders.find(o=>o.rawId===orderId),r=order?.returnRequests.find(r=>r.id===returnId);if(!r)return;
+  const order=freshOrder||m.state.orders.find(o=>o.rawId===orderId),r=order?.returnRequests.find(r=>r.id===returnId);if(!r)return;
   selected={orderId,r:structuredClone(r)};request=crypto.randomUUID();el('formSalesReturnReceipt').reset();
   el('salesReturnReceiptMeta').textContent=order.id+' · '+r.reason;el('salesReturnReceiptError').textContent='';el('salesReturnReceiptInspection').style.display='block';
   modal.classList.add('active');

@@ -1462,6 +1462,8 @@
                                 </tbody>
                             </table>
                         </div>
+                        <p id="rmaAvailability" role="status" hidden style="color:var(--text-muted);margin:8px 0"></p>
+                        <button type="button" class="admin-btn admin-btn-secondary" id="btnOpenPendingRma" hidden>Xử lý phiếu đang chờ</button>
                     </div>
 
                     <!-- CHÍNH SÁCH KIỂM ĐỊNH TỒN KHO VÀ NHẬP LẠI -->
@@ -1496,6 +1498,7 @@
                     </div>
                 </div>
 
+                <p id="rmaSaveError" role="alert" hidden style="color:#DC2626;margin:0"></p>
                 <div class="modal-footer-clean">
                     <button type="button" class="admin-btn admin-btn-secondary" data-close-modal="modalReturnRefund" onclick="PawpalOrdersModule.closeModal('modalReturnRefund')">Hủy</button>
                     <button type="button" class="admin-btn admin-btn-primary" id="btnSubmitRmaTicket">Lưu yêu cầu đổi trả</button>
