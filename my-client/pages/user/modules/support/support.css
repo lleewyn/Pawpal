@@ -1581,6 +1581,7 @@ body.ticket-modal-open {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     line-height: 1.4;
+    white-space: nowrap;
 }
 
 .support-context-option-title {

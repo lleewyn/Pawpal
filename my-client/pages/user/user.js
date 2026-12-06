@@ -131,7 +131,7 @@
     const moduleHtmlCache = new Map();
     const routePreviewCache = new Map();
     let displayedRouteKey = null;
-    const assetVersion = 'account-20261206-diary-image-dialog';
+    const assetVersion = 'account-20261206-diary-dialog-support-inline-time';
     function routeCacheKey(routeKey) {
         return `${portalOwner}:${routeKey}:${window.location.hash || window.location.search}`;
     }

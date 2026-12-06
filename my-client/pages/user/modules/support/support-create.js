@@ -84,7 +84,8 @@ export async function initSupportCreate() {
         const service=cleanText(b?.serviceName)||'Lịch hẹn dịch vụ';
         const pet=formatPetTag(b?.petName);
         const when=formatBookingDateTime(b?.date);
-        return [when,service,pet].filter(Boolean).join(' · ');
+        const details=[service,pet].filter(Boolean).join(' · ');
+        return when?`${details} — ${when}`:details;
     };
     const orderInputLabel=o=>{
         const product=cleanText(o?.products?.[0]?.name);
@@ -100,24 +101,24 @@ export async function initSupportCreate() {
         const staff=cleanText(b?.staff);
         const code=compactCode(b?.id);
         const top=el('span','support-context-option-top');
-        if(when){
-            const time=el('time','support-context-option-time',when);
-            time.dateTime=b.date;
-            top.append(time);
-        }
-        if(status)top.append(el('span',`support-context-status is-${status.tone}`,status.text));
         const title=el('span','support-context-option-title');
         title.append(document.createTextNode(service));
         if(pet){
             title.append(document.createTextNode(' · '));
             title.append(el('span','support-context-option-pet',pet));
         }
+        if(when){
+            const time=el('time','support-context-option-time',when);
+            time.dateTime=b.date;
+            title.append(document.createTextNode(' — '),time);
+        }
+        top.append(title);
+        if(status)top.append(el('span',`support-context-status is-${status.tone}`,status.text));
         const meta=el('span','support-context-option-meta');
         if(staff)meta.append(el('span',null,`Nhân viên: ${staff}`));
         if(code)meta.append(el('span','support-context-option-code',`Mã: ${code}`));
         choice.title=b?.id||'';
-        if(top.childNodes.length)choice.append(top);
-        choice.append(title);
+        choice.append(top);
         if(meta.childNodes.length)choice.append(meta);
     }
     function renderOrderChoice(choice,o){
