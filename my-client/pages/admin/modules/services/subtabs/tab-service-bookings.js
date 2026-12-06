@@ -43,6 +43,9 @@
     let adjustmentMediaEditor=null,adjustmentMediaReady=Promise.resolve(),adjustmentGeneration=0,adjustmentSaving=false;
     let handoverMediaEditor=null,handoverMediaReady=Promise.resolve(),handoverGeneration=0,handoverSaving=false;
     let changeStaffSaving = false;
+    let changeStaffLoadVersion = 0;
+    const canChangeStaff = status => ['checked_in', 'in_progress', 'da_check_in', 'accepted', 'da_tiep_nhan', 'dang_thuc_hien'].includes(status);
+    const canPlanStaff = status => ['pending', 'confirmed', 'cho_xac_nhan', 'da_xac_nhan'].includes(status);
 
     // Global action dropdown portal (•••)
     let globalBookingActionDropdown = null;
@@ -104,9 +107,7 @@
                 <button type="button" class="dropdown-item" data-action="add-surcharge">
                     Thêm phụ phí
                 </button>
-                <button type="button" class="dropdown-item" data-action="change-staff">
-                    Điều phối KTV
-                </button>
+                ${isCheckedIn ? `<button type="button" class="dropdown-item" data-action="change-staff">Đổi KTV</button>` : ''}
                 ${isConfirmed ? `
                 <button type="button" class="dropdown-item text-danger" data-action="cancel-booking">
                     Hủy lịch hẹn
@@ -114,6 +115,7 @@
             `;
         } else if (isInProgress) {
             menuHtml += `
+                <button type="button" class="dropdown-item" data-action="change-staff">Đổi KTV</button>
                 <button type="button" class="dropdown-item" data-action="add-surcharge">
                     Thêm phụ phí
                 </button>
@@ -405,7 +407,9 @@
             const staffDisplay = item.requestedStaffId&&['pending','awaiting_customer'].includes(item.staffConfirmationStatus)
                 ? '<span style="color:var(--text-muted)">Chưa phân công</span>' : item.staff
                 ? `<span style="font-weight: 500; color: var(--text-main);">${escapeBookingText(item.staff)}</span>`
-                : `<button type="button" class="btn-table-action-inline btn-assign-staff-inline" data-booking-id="${escapeBookingText(item.id)}" style="color: #B45309; background: none; border: none; font-weight: 600; cursor: pointer; text-decoration: underline; font-size: 12px; padding: 0;">Điều phối</button>`;
+                : canPlanStaff(item.status) || canChangeStaff(item.status)
+                ? `<button type="button" class="btn-table-action-inline btn-assign-staff-inline" data-booking-id="${escapeBookingText(item.id)}"${canPlanStaff(item.status) ? ' data-staff-planning' : ''} style="color: #B45309; background: none; border: none; font-weight: 600; cursor: pointer; text-decoration: underline; font-size: 12px; padding: 0;">${canPlanStaff(item.status) ? 'Phân công KTV' : 'Đổi KTV'}</button>`
+                : '<span style="color:var(--text-muted)">Chưa phân công</span>';
 
             const alertBadgeHtml = getAlertBadge(item);
 
@@ -780,7 +784,7 @@
             const btnAssign = e.target.closest('.btn-assign-staff-inline');
             if (btnAssign) {
                 const bkgId = btnAssign.getAttribute('data-booking-id');
-                if (bkgId) openChangeStaffModal(bkgId);
+                if (bkgId) openChangeStaffModal(bkgId, { planning: btnAssign.hasAttribute('data-staff-planning') });
             }
         });
 
@@ -821,7 +825,7 @@
         try {
             const booking = (PawpalServices.state?.bookingsData || []).find(b => b.id === bookingId || b.dbId === bookingId);
             if (!booking) throw new Error('Không tìm thấy lịch hẹn; vui lòng tải lại trang.');
-            if(newStatus==='confirmed'&&booking.requestedStaffId&&['pending','awaiting_customer'].includes(booking.staffConfirmationStatus)){openChangeStaffModal(booking.id);return false;}
+            if(newStatus==='confirmed'&&booking.requestedStaffId&&['pending','awaiting_customer'].includes(booking.staffConfirmationStatus)){openChangeStaffModal(booking.id,{planning:true});return false;}
             await PawpalServices.updateBooking(booking, 'status', newStatus, reason.trim());
             if (newStatus !== 'cancelled') {
                 const labels = {confirmed:'Đã xác nhận', checked_in:'Đã tiếp nhận', no_show:'Đã hủy (Khách không đến)'};
@@ -972,84 +976,63 @@
         modal.classList.add('active');
     }
 
-    function openChangeStaffModal(bookingId) {
+    async function openChangeStaffModal(bookingId, { planning = false } = {}) {
         if (changeStaffSaving) return;
         const modal = document.getElementById('modalChangeStaff');
         if (!modal) return;
 
         const bookingsData = PawpalServices.state?.bookingsData || [];
         const booking = bookingsData.find(b => b.id === bookingId || b.dbId === bookingId);
-        if(!booking)return;
+        if (!booking || !(planning ? canPlanStaff(booking.status) : canChangeStaff(booking.status))) return;
+        const version = ++changeStaffLoadVersion;
         modal.setAttribute('data-booking-id', bookingId);
-        modal.dataset.staffMode='assignment';
-        modal.querySelector('.modal-title-clean').textContent='Điều phối kỹ thuật viên phụ trách';
+        modal.dataset.staffMode = planning ? 'planning' : 'change';
+        modal.querySelector('.modal-title-clean').textContent = planning ? 'Phân công kỹ thuật viên' : 'Đổi kỹ thuật viên phụ trách';
         document.getElementById('changeStaffCurrentLabel').textContent='Kỹ thuật viên hiện tại';
-        document.getElementById('btnSubmitChangeStaff').textContent='Xác nhận điều chuyển KTV';
-        document.querySelector('input[name="changeStaffScope"]').closest('.form-group-item').hidden=['pending','confirmed','cho_xac_nhan','da_xac_nhan'].includes(booking.status);
+        document.getElementById('changeStaffScopeNote').hidden = planning;
+        document.getElementById('btnSubmitChangeStaff').textContent = planning ? 'Lưu phân công' : 'Lưu thay đổi';
         clearModalErrors(modal);
         const currentStaffName = booking.staff || 'Chưa phân công';
-
-        // Meta thông tin ca
-        const metaEl = document.getElementById('changeStaffBookingMeta');
-        if (metaEl) {
-            metaEl.textContent = `${booking.petName || 'Bé cưng'} · ${booking.time || ''} ${booking.date || ''}`;
-        }
 
         const currentNameEl = document.getElementById('changeStaffCurrentName');
         if (currentNameEl) {
             currentNameEl.textContent = currentStaffName;
         }
 
-        // Nạp danh sách KTV mới vào select (loại trừ KTV hiện tại)
         const staffSelect = document.getElementById('changeStaffSelect');
-        if (staffSelect) {
-            let staffList = PawpalServices.state?.liveStaffList || [];
-            const populateOptions = (list) => {
-                staffSelect.innerHTML = '<option value="">-- Chọn KTV mới --</option>';
-                list.forEach(s => {
-                    if (s.id !== booking.staffId && !s.service_locked && s.employment_status!=='inactive') {
-                        const opt = document.createElement('option');
-                        opt.value = s.id;
-                        opt.textContent = s.full_name;
-                        staffSelect.appendChild(opt);
-                    }
-                });
-                staffSelect.disabled=staffSelect.options.length===1;
-                document.getElementById('btnSubmitChangeStaff').disabled=staffSelect.disabled;
-                PawpalServices.enhanceEntitySelects?.();
-            };
-            if (!staffList.length || ['pending','confirmed','cho_xac_nhan','da_xac_nhan'].includes(booking.status)) {
-                populateOptions([]);
-                const client=window.getSupabaseClient?.()||window.SupabaseClient;
-                const scheduledOnly=['pending','confirmed','cho_xac_nhan','da_xac_nhan'].includes(booking.status);
-                client.rpc(scheduledOnly?'admin_service_booking_staff_choices':'admin_service_staff_candidates',scheduledOnly?{p_id:booking.dbId}:undefined).then(async({data,error})=>{
-                    if(error)throw error;
-                    if(modal.getAttribute('data-booking-id')!==bookingId||!modal.classList.contains('active'))return;
-                    PawpalServices.state.liveStaffList||=[];
-                    for(const person of data||[]){const index=PawpalServices.state.liveStaffList.findIndex(old=>old.id===person.id);if(index<0)PawpalServices.state.liveStaffList.push(person);else PawpalServices.state.liveStaffList[index]=person;}populateOptions(data||[]);
-                    if(!data?.length){
-                        modalError(modal,'Chưa có kỹ thuật viên đủ điều kiện và còn trống trong toàn bộ giờ hẹn.');
-                        if(scheduledOnly){
-                            const {data:reasons,error:reasonError}=await client.rpc('admin_service_booking_staff_diagnostics',{p_id:booking.dbId});
-                            if(modal.getAttribute('data-booking-id')!==bookingId||!modal.classList.contains('active'))return;
-                            if(!reasonError)modalError(modal,reasons?.length?reasons.map(row=>row.staff_name+': '+row.reason).join('\n'):'Chưa có ca được phân bao phủ toàn bộ giờ hẹn. Kiểm tra ngày, giờ và khoảng nghỉ trong Nhân sự.');
-                            const summary=modal.querySelector('[data-service-summary-error]');if(summary)summary.style.whiteSpace='pre-line';
-                        }
-                    }
-                }).catch(error=>{if(modal.classList.contains('active')&&modal.getAttribute('data-booking-id')===bookingId)modalError(modal,PawpalServices.errorMessage(error));});
-            } else {
-                populateOptions(staffList);
-            }
-        }
-
-        // Reset lý do
-        const reasonInp = document.getElementById('changeStaffReasonSelect');
-        if (reasonInp) reasonInp.value = '';
-
-        const hintEl = document.getElementById('changeStaffWorkloadHint');
-        if (hintEl) hintEl.style.display = 'none';
-
+        const submit = document.getElementById('btnSubmitChangeStaff');
+        const status = document.getElementById('changeStaffPickerStatus');
+        document.getElementById('changeStaffReasonSelect').value = '';
+        staffSelect.replaceChildren(new Option('Chọn KTV', ''));
+        if (staffSelect._entityInput) staffSelect._entityInput.value = '';
+        staffSelect.disabled = submit.disabled = true;
+        PawpalServices.enhanceEntitySelects?.();
+        status.textContent = 'Đang tải kỹ thuật viên…';
         modal.classList.add('active');
+        const isCurrent = () => version === changeStaffLoadVersion && modal.classList.contains('active');
+        try {
+            const client = window.getSupabaseClient?.() || window.SupabaseClient;
+            const { data, error } = planning
+                ? await client.rpc('admin_service_booking_staff_choices', { p_id: booking.dbId })
+                : await client.rpc('admin_service_staff_candidates');
+            if (!isCurrent()) return;
+            if (error) throw error;
+            for (const person of data || []) {
+                if (person.id !== booking.staffId && !person.service_locked && person.employment_status !== 'inactive') {
+                    staffSelect.add(new Option(person.full_name, person.id));
+                }
+            }
+            const hasCandidates = staffSelect.options.length > 1;
+            staffSelect.disabled = submit.disabled = !hasCandidates;
+            status.textContent = hasCandidates ? '' : planning
+                ? 'Chưa có kỹ thuật viên đủ điều kiện trong giờ hẹn. Kiểm tra lịch trực trong Nhân sự.'
+                : 'Chưa có kỹ thuật viên khác đủ điều kiện nhận ca.';
+            PawpalServices.enhanceEntitySelects?.();
+        } catch (error) {
+            if (!isCurrent()) return;
+            status.textContent = '';
+            modalError(modal, PawpalServices.errorMessage(error));
+        }
     }
 
     function openSurchargeModal(bookingId) {
@@ -2274,7 +2257,9 @@
             btnSubmitChangeStaff.addEventListener('click', async () => {
                 const modal = document.getElementById('modalChangeStaff');
                 const bookingId = modal?.getAttribute('data-booking-id');
-                const newStaff = document.getElementById('changeStaffSelect')?.value;
+                const staffSelect = document.getElementById('changeStaffSelect');
+                const newStaff = staffSelect?.value;
+                const chosenStaffName = staffSelect?.selectedOptions[0]?.textContent;
                 const reason = document.getElementById('changeStaffReasonSelect')?.value?.trim();
 
                 if (!newStaff) {
@@ -2295,12 +2280,10 @@
                     btnSubmitChangeStaff.disabled = true;
                     btnSubmitChangeStaff.textContent = 'Đang lưu…';
                     try {
-                        const candidates = (PawpalServices.state.liveStaffList || []).filter(s => s.id === newStaff);
-                        if (!candidates.length) throw new Error('Không xác định được đúng nhân viên đã chọn.');
-                        if (!['pending', 'confirmed', 'checked_in', 'in_progress', 'cho_xac_nhan', 'da_xac_nhan', 'da_check_in', 'accepted', 'da_tiep_nhan', 'dang_thuc_hien'].includes(booking.status)) throw new Error('Lịch hẹn đã kết thúc, không thể điều phối.');
-                        const scope = document.querySelector('input[name="changeStaffScope"]:checked')?.value || 'next_steps';
-                        if (scope === 'all_steps' && booking.careLogs?.length) throw new Error('Chưa hỗ trợ đổi người thực hiện các nhật ký đã ghi.');
-                        
+                        const planning = modal?.dataset.staffMode === 'planning';
+                        if (!(planning ? canPlanStaff(booking.status) : canChangeStaff(booking.status))) {
+                            throw new Error('Trạng thái lịch hẹn đã thay đổi. Vui lòng mở lại hồ sơ.');
+                        }
                         if (!booking.dbId) throw new Error('Không xác định được lịch hẹn.');
                         if (newStaff === booking.staffId) throw new Error('Vui lòng chọn KTV khác với người đang phụ trách.');
                         await PawpalServices.updateBooking(booking, 'assign', newStaff, reason);
@@ -2313,7 +2296,6 @@
                         btnSubmitChangeStaff.disabled = false;
                         btnSubmitChangeStaff.textContent = saveLabel;
                     }
-                    const chosenStaffName = (PawpalServices.state.liveStaffList || []).find(s => s.id === newStaff)?.full_name || newStaff;
                     PawpalServices.showToast(`Đã điều phối KTV phụ trách sang ${chosenStaffName}!`);
                     if (modal) modal.classList.remove('active');
                 }
@@ -2440,6 +2422,7 @@
         clearBookingSearchAndFilters,
         updateBookingStatus,
         openIntakeModal,
+        canChangeStaff,
         openChangeStaffModal,
         openSurchargeModal,
         openCompleteBookingModal,

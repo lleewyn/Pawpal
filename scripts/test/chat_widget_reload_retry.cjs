@@ -14,14 +14,15 @@ let browser;
   await page.goto('http://localhost:3001/');await load();await page.fill('#fabChatInput','pending private question');await page.click('#fabChatSend');
   await page.waitForFunction(()=>!document.getElementById('fabChatSend').disabled);
   const before=calls.length;await page.reload();await load();
-  assert.equal(await page.inputValue('#fabChatInput'),'pending private question','pending draft must survive reload');assert.equal(calls.length,before,'reload must not auto-send or reconcile using extra API calls');
-  await page.click('#fabChatSend');await page.waitForFunction(()=>document.getElementById('fabChatInput').value==='');
+  assert.equal(await page.inputValue('#fabChatInput'),'');assert.match(await page.locator('[data-pending-request]').innerText(),/pending private question/);
+  assert.equal(calls.length,before,'reload must not auto-send or reconcile using extra API calls');
+  await page.getByRole('button',{name:'Gửi lại',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.fab-send-state'));
   const attempts=calls.filter(c=>c.action===failAction);assert.equal(attempts.length,2);assert.equal(attempts[0].conversationId,attempts[1].conversationId);
   if(failAction==='public_send')assert.equal(attempts[0].requestId,attempts[1].requestId);
   assert.ok(!(await page.evaluate(()=>JSON.stringify({...sessionStorage}))).includes('pending private question'),'ack clears persisted pending draft');
   // Another failed send then a different identity reload must discard the old draft.
   fail=true;await page.click('#fabChatNewBtn');await page.fill('#fabChatInput','A-only private question');await page.click('#fabChatSend');await page.waitForFunction(()=>!document.getElementById('fabChatSend').disabled);
-  owner='B';await page.reload();await load();assert.equal(await page.inputValue('#fabChatInput'),'');
+  owner='B';await page.reload();await load();assert.equal(await page.inputValue('#fabChatInput'),'');assert.equal(await page.locator('[data-pending-request]').count(),0);
   assert.ok(!(await page.evaluate(()=>JSON.stringify({...sessionStorage}))).includes('A-only private question'),'switching identity clears previous owner pending data');
   // An expired record must not repopulate a draft or trigger a request.
   await page.evaluate(()=>sessionStorage.setItem('pawpal_chat_pending_v1',JSON.stringify({owner:'B',conversation:'10000000-0000-4000-8000-000000000001',needsOpen:true,question:'expired private text',requestId:'20000000-0000-4000-8000-000000000002',at:Date.now()-1800001})));

@@ -28,7 +28,7 @@ const {chromium}=require('D:/Aboutme/Pawpal-infra/browser-check/node_modules/pla
  assert.equal(await p.locator('.fab-chat-bubble--user').count(),1);assert.equal(await p.locator('.fab-chat-bubble--bot').count(),1);assert.equal(await p.inputValue('#fabChatInput'),'Nháp tiếp theo');
  await p.click('#fabChatNewBtn');await p.fill('#fabChatInput','Câu ngắt kết nối');await p.evaluate(()=>streamController=null);await p.click('#fabChatSend');await p.waitForFunction(()=>!!streamController);
  await p.evaluate(()=>{emit('delta',{text:'Bản nháp trả lời chưa lưu'});});await p.locator('#fabStreamPreview').waitFor();await p.evaluate(()=>streamController.close());await p.getByRole('button',{name:'Gửi lại',exact:true}).waitFor();
- assert.equal(await p.locator('#fabStreamPreview').count(),0);assert.equal(await p.inputValue('#fabChatInput'),'Câu ngắt kết nối');
+ assert.equal(await p.locator('#fabStreamPreview').count(),0);assert.equal(await p.inputValue('#fabChatInput'),'');assert.match(await p.locator('[data-pending-request]').innerText(),/Câu ngắt kết nối/);
  await p.evaluate(()=>mode='legacy');await p.getByRole('button',{name:'Gửi lại',exact:true}).click();await p.waitForFunction(()=>!document.querySelector('#fabChatSend').disabled);
  assert.equal(await p.evaluate(()=>sends.at(-1).requestId===sends.at(-2).requestId),true);
  await p.click('#fabChatNewBtn');await p.evaluate(()=>{mode='stream';streamController=null;});await p.fill('#fabChatInput','Thử đổi lượt model');await p.click('#fabChatSend');await p.waitForFunction(()=>!!streamController);

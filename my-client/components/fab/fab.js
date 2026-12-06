@@ -76,7 +76,7 @@ function initFab(){
    const valid=value&&value.owner===identity&&(identity!=='guest'||value.guestIssued===issued)&&typeof value.conversation==='string'&&/^[0-9a-f-]{36}$/i.test(value.conversation)&&Number.isFinite(value.at)&&Date.now()-value.at>=0&&Date.now()-value.at<1800000&&typeof value.needsOpen==='boolean'&&(value.question===null||typeof value.question==='string'&&value.question.length>0&&value.question.length<=2000&&/^[0-9a-f-]{36}$/i.test(value.requestId||''));
    if(!valid||active&&active!==value.conversation){clearRecovery();return;}
    recovery=value;if(!value.needsOpen){active=value.conversation;remember();}
-   if(value.question){input.value=value.question;request={id:value.requestId,key:JSON.stringify([value.conversation,value.question])};submission={id:value.requestId,question:value.question,at:value.at,phase:'failed'};if(value.mediaAssetIds?.length)void initChatMedia().then(()=>{mediaDraft.restore(value.mediaAssetIds);mediaDraft.freeze(true);});}
+   if(value.question){request={id:value.requestId,key:JSON.stringify([value.conversation,value.question])};submission={id:value.requestId,question:value.question,at:value.at,phase:'failed'};if(value.mediaAssetIds?.length)void initChatMedia().then(()=>{mediaDraft.restore(value.mediaAssetIds);mediaDraft.freeze(true);});}
   }catch{recovery=null;sessionStorage.removeItem(recoveryKey);}
  }
  const stale=()=>Object.assign(Error('Phiên trò chuyện đã thay đổi.'),{stale:true});
@@ -111,7 +111,7 @@ function initFab(){
   if(!bubble){bubble=document.createElement('div');bubble.id='fabStreamPreview';bubble.className='fab-chat-bubble fab-chat-bubble--bot';const label=document.createElement('div');label.className='fab-msg-time';label.textContent='PawPal · Đang trả lời';const content=document.createElement('div');content.className='fab-stream-content';content.style.whiteSpace='pre-wrap';bubble.append(label,content);messages.insertBefore(bubble,messages.querySelector('.fab-send-state'));}
   bubble.querySelector('.fab-stream-content').textContent=submission.answer;if(atBottom)messages.scrollTop=messages.scrollHeight;
  }
- function notify(text){$('fabChatStatus').textContent=text;}
+ function notify(text){const label=$('fabChatStatus');if(label.textContent!==text)label.textContent=text;}
  function showError(error){if(!error.stale){notify(error.message);if(error.code==='MEMBERSHIP_REQUIRED')membershipPrompt();}}
  function syncControls(){
   const closed=['resolved','closed','completed','blocked'].includes(status);input.disabled=closed;send.disabled=busy||closed;
@@ -119,17 +119,30 @@ function initFab(){
   input.readOnly=Boolean(busy&&mediaDraft?.count()||recovery?.mediaAssetIds?.length&&submission?.phase==='failed');
   const button=$('fabHandoverBtn');if(button){button.textContent=status==='waiting_agent'?'Hỏi lại trợ lý':'Gặp chuyên viên';button.disabled=busy||['agent_handling','resolved','closed','completed','blocked'].includes(status);}
   messages.querySelectorAll('.fab-answer-unhelpful').forEach(button=>button.disabled=busy||status!=='bot_handling');
+  const edit=messages.querySelector('.fab-send-edit');
+  if(edit)edit.disabled=busy||closed||Boolean(input.value.trim()&&input.value.trim()!==submission?.question);
+  const retry=messages.querySelector('.fab-send-retry');
+  if(retry)retry.disabled=busy||closed;
  }
  function setMode(){
   syncControls();
   const labels={bot_handling:'Hỗ trợ tự động',waiting_agent:'Đang chờ nhân viên',agent_handling:'Nhân viên đang hỗ trợ',resolved:'Đã hoàn tất',closed:'Đã đóng',completed:'Đã hoàn tất',blocked:'Tạm khóa'};
-  notify(labels[status]||'Đang xử lý');$('fabChatTitleText').textContent='PawPal hỗ trợ';
-  const handoffNotice=$('fabHandoffNotice');if(handoffNotice){handoffNotice.hidden=!['waiting_agent','agent_handling'].includes(status);handoffNotice.textContent=status==='agent_handling'?'CSKH đã tiếp nhận cuộc trò chuyện.':'Đã chuyển cuộc trò chuyện sang chờ CSKH tiếp nhận.';if(!handoffNotice.hidden){$('fabSupportBoundary')?.classList.remove('is-collapsed');$('fabSupportToggleBtn')?.setAttribute('aria-expanded','true');}}
+  notify(labels[status]||'Đang xử lý');
+  const statusElement=$('fabChatStatus');statusElement.classList.toggle('waiting',status==='waiting_agent');statusElement.classList.toggle('live',status==='agent_handling');
+  const handoffNotice=$('fabHandoffNotice');if(handoffNotice){handoffNotice.hidden=status!=='waiting_agent';handoffNotice.textContent='Bạn có thể gửi thêm tin nhắn hoặc ảnh trong lúc chờ.';}
+ }
+ function safetyPresentation(row){
+  if(row.sender_type!=='bot'||typeof row.content!=='string')return null;
+  // Older replies carry no safety marker. Recognize the gateway's direct instructions for presentation only.
+  if(/^Bạn (?:hãy )?(?:liên hệ ngay bác sĩ thú y|gọi cấp cứu y tế)\b/iu.test(row.content))return {kind:'urgent',label:'Cần xử lý ngay'};
+  if(/^(?:Nếu dấu hiệu đó xảy ra|Với dấu hiệu đã xảy ra trước đó)\b/iu.test(row.content)||
+     /(?:liên hệ|gọi) bác sĩ thú y (?:ngay )?để được hướng dẫn|Nếu có, hãy liên hệ ngay bác sĩ thú y/iu.test(row.content))return {kind:'care',label:'Lưu ý sức khỏe'};
+  return null;
  }
  function appendSafetyNotice(id){
   if(!safetyNotice||safetyNotice.conversation!==active||safetyNotice.owner!==identity||safetyNotice.requestId!==id)return;
-  const notice=document.createElement('div');notice.id='fabChatSafetyNotice';notice.className='fab-chat-bubble fab-chat-safety-notice';notice.setAttribute('role','alert');
-  const label=document.createElement('strong');label.textContent='Lưu ý an toàn từ PawPal';
+  const notice=document.createElement('div');notice.id='fabChatSafetyNotice';notice.className='fab-chat-bubble fab-chat-safety-notice fab-chat-safety-notice--urgent';notice.setAttribute('role','alert');
+  const label=document.createElement('strong');label.className='fab-safety-label';label.textContent='Cần xử lý ngay';
   const content=document.createElement('div');content.textContent=safetyNotice.care==='person'
    ?'Bạn hãy gọi cấp cứu y tế tại nơi bạn đang ở hoặc nhờ người ở gần gọi giúp ngay. Đừng chờ phản hồi trong chat.'
    :'Bạn hãy liên hệ ngay bác sĩ thú y hoặc cơ sở cấp cứu thú y gần nhất. Đừng chờ phản hồi trong chat.';
@@ -147,16 +160,22 @@ function initFab(){
   }
   if(more){const b=document.createElement('button');b.type='button';b.className='fab-chat-read-btn';b.textContent='Tin nhắn trước';b.onclick=async()=>{const target=active;b.disabled=true;try{const first=rows[0];const data=await api('public_read',{conversationId:target,beforeAt:first.created_at,beforeId:first.id});if(active!==target)return;const old=data.messages.slice().reverse();more=typeof data.hasMore==='boolean'?data.hasMore:old.length===30;rows=[...old,...rows];const height=messages.scrollHeight;render();messages.scrollTop=messages.scrollHeight-height;}catch(error){showError(error);b.disabled=false;}};messages.append(b);}
   if(newPage){const b=document.createElement('button');b.type='button';b.className='fab-chat-read-btn';b.textContent='Xem tin nhắn mới';b.onclick=()=>{rows=newPage.rows;more=newPage.more;newPage=null;render();messages.scrollTop=messages.scrollHeight;};messages.append(b);}
+  const latestBot=rows.findLast(row=>row.sender_type==='bot');
   for(const row of rows){
    const div=document.createElement('div');div.className='fab-chat-bubble '+(['customer','guest'].includes(row.sender_type)?'fab-chat-bubble--user':row.sender_type==='staff'?'fab-chat-bubble--staff':'fab-chat-bubble--bot');
-   const name=document.createElement('div');name.className='fab-msg-time';name.textContent=({staff:'Nhân viên',bot:'Pawpal',system:'Hệ thống',guest:'Bạn',customer:'Bạn'})[row.sender_type]+' · '+new Date(row.created_at).toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit'});div.append(name);
-   if(row.metadata?.type==='csat_invitation'&&row.metadata.submitted){const thanks=document.createElement('p');thanks.textContent='Pawpal đã nhận đánh giá. Cảm ơn bạn!';div.append(thanks);}
+   const name=document.createElement('div');name.className='fab-msg-time';name.textContent=({staff:'Nhân viên',bot:'PawPal',system:'Hệ thống',guest:'Bạn',customer:'Bạn'})[row.sender_type]+' · '+new Date(row.created_at).toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit'});div.append(name);
+   const safety=safetyPresentation(row);
+   if(safety){
+    div.classList.add('fab-chat-safety-notice','fab-chat-safety-notice--'+safety.kind);
+    const label=document.createElement('strong');label.className='fab-safety-label';label.textContent=safety.label;div.append(label);
+   }
+   if(row.metadata?.type==='csat_invitation'&&row.metadata.submitted){const thanks=document.createElement('p');thanks.textContent='PawPal đã nhận đánh giá. Cảm ơn bạn!';div.append(thanks);}
    else if(row.metadata?.type==='csat_invitation'){
     const label=document.createElement('p');label.textContent='Bạn hài lòng với hỗ trợ vừa rồi chứ?';div.append(label);
     const select=document.createElement('select');select.className='fab-feedback-score';select.append(new Option('Chọn mức đánh giá',''));for(let i=1;i<=5;i++)select.append(new Option(i+'/5',String(i)));
     const comment=document.createElement('input');comment.placeholder='Góp ý thêm';comment.maxLength=2000;comment.className='fab-feedback-comment';
     const submit=document.createElement('button');submit.type='button';submit.className='fab-csat-submit-btn';submit.textContent='Gửi đánh giá';
-    submit.onclick=async()=>{if(!select.value)return;submit.disabled=true;try{await api('feedback',{conversationId:active,score:Number(select.value),comment:comment.value.trim()});row.metadata.submitted=true;div.textContent='Pawpal đã nhận đánh giá. Cảm ơn bạn!';}catch(error){showError(error);submit.disabled=false;}};
+    submit.onclick=async()=>{if(!select.value)return;submit.disabled=true;try{await api('feedback',{conversationId:active,score:Number(select.value),comment:comment.value.trim()});row.metadata.submitted=true;div.textContent='PawPal đã nhận đánh giá. Cảm ơn bạn!';}catch(error){showError(error);submit.disabled=false;}};
     div.append(select,comment,submit);
    }else{const content=document.createElement('div');content.className='fab-message-content';content.style.whiteSpace='pre-wrap';
     const value=String(row.content||'');let start=0;
@@ -174,8 +193,8 @@ function initFab(){
       }catch(error){showError(error);b.disabled=false;}};div.append(b);
     }
    }
-   if(row.sender_type==='bot'&&status==='bot_handling'&&row===rows.filter(r=>r.sender_type==='bot').at(-1)){
-    const feedback=document.createElement('button');feedback.type='button';feedback.className='fab-chat-read-btn fab-answer-unhelpful';feedback.textContent='Chưa hữu ích, gặp CSKH';
+   if(row===latestBot&&status==='bot_handling'&&!safety&&row.metadata?.type!=='csat_invitation'&&!String(row.content||'').includes('](/login)')){
+    const feedback=document.createElement('button');feedback.type='button';feedback.className='fab-chat-read-btn fab-answer-unhelpful';feedback.textContent='Cần thêm hỗ trợ';
     feedback.disabled=busy;feedback.onclick=()=>{if(!busy&&status==='bot_handling')$('fabHandoverBtn')?.click();};div.append(feedback);
    }
    messages.append(div);
@@ -192,8 +211,21 @@ function initFab(){
    }
    const note=document.createElement('div');note.className='fab-send-state';note.setAttribute('role','status');
    const waiting=['sending','reading'].includes(submission.phase);
-   note.textContent=waiting?(status==='bot_handling'?'PawPal đang trả lời…':'Đang gửi tin nhắn…'):submission.phase==='failed'?'Chưa xác nhận gửi. Nội dung đã được giữ.':'Đã gửi. Chưa tải được phản hồi; bạn mở lại chat để kiểm tra.';
-   if(submission.phase==='failed'){const retry=document.createElement('button');retry.type='button';retry.className='fab-chat-read-btn';retry.textContent='Gửi lại';retry.disabled=busy;const question=submission.question;retry.onclick=()=>submit(question);note.append(retry);}
+   note.textContent=waiting?(status==='bot_handling'?'PawPal đang trả lời…':'Đang gửi tin nhắn…'):submission.phase==='failed'?submission.errorText||'Chưa xác nhận được tin nhắn. Nội dung đã được giữ.':'Đã gửi. Chưa tải được phản hồi. Bạn có thể mở lại hội thoại để kiểm tra.';
+   if(submission.phase==='failed'){
+    note.classList.add('fab-send-state--failed');
+    const question=submission.question;
+    const actions=document.createElement('div');actions.className='fab-send-state-actions';
+    if(submission.retryable!==false){
+     const retry=document.createElement('button');retry.type='button';retry.className='fab-chat-read-btn fab-send-retry';retry.textContent='Gửi lại';retry.onclick=()=>submit(question);actions.append(retry);
+    }
+    if(!recovery?.mediaAssetIds?.length){
+     const edit=document.createElement('button');edit.type='button';edit.className='fab-chat-read-btn fab-send-edit';edit.textContent='Chỉnh sửa';
+     edit.onclick=()=>{input.value=question;submission=null;render();input.focus({preventScroll:true});};
+     actions.append(edit);
+    }
+    if(actions.childElementCount)note.append(actions);
+   }
    messages.append(note);messages.setAttribute('aria-busy',String(waiting));
   }else messages.setAttribute('aria-busy','false');
   updateStreamPreview();
@@ -230,7 +262,7 @@ function initFab(){
     render();messages.scrollTop=messages.scrollHeight;
    }
    request=null;clearRecovery();await read(true);current(stamp);submission=null;
-  }catch(error){if(stamp===epoch){if(!sendStarted)mediaDraft?.freeze(false);sendError=error;if(submission){submission.answer='';submission.phase=submission.phase==='reading'?'read_failed':'failed';if(submission.phase==='failed'&&!input.value)input.value=question;}}}finally{if(stamp===epoch){busy=false;render();messages.scrollTop=messages.scrollHeight;if(sendError)showError(sendError);}}
+  }catch(error){if(stamp===epoch){if(!sendStarted)mediaDraft?.freeze(false);sendError=error;if(submission){submission.answer='';submission.phase=submission.phase==='reading'?'read_failed':'failed';submission.retryable=error.retryable;submission.errorText=error.status===429||error.retryable===false?error.message:null;}}}finally{if(stamp===epoch){busy=false;render();messages.scrollTop=messages.scrollHeight;if(sendError&&!submission)showError(sendError);else if(sendError?.code==='MEMBERSHIP_REQUIRED')membershipPrompt();}}
  }
  function fresh(){if(busy)return;sessionStorage.removeItem(handoffKey);mediaDraft?.clear();mediaGallery?.clear();resetReads();clearRecovery();submission=null;active=null;rows=[];version=null;more=false;newPage=null;request=null;input.value='';sessionStorage.removeItem('pawpal_chat_active_'+identity);$('fabChatHistoryView').style.display='none';$('fabChatMainView').style.display='flex';status='bot_handling';render();}
  async function history(){
@@ -248,24 +280,38 @@ function initFab(){
    }
   }catch(error){if(!error.stale)list.textContent=error.message;}
  }
- $('fabAiBtn')?.addEventListener('click',()=>{panel.classList.toggle('open');if(panel.classList.contains('open')){input.focus({preventScroll:true});read().catch(showError);}});
- $('fabChatClose')?.addEventListener('click',()=>panel.classList.remove('open'));
+ const touchLayout=window.matchMedia('(max-width: 640px)');
+ function closePanel(){panel.classList.remove('open');$('fabAiBtn')?.focus({preventScroll:true});}
+ $('fabAiBtn')?.addEventListener('click',()=>{if(panel.classList.contains('open')){closePanel();return;}panel.classList.add('open');(touchLayout.matches?$('fabChatClose'):input)?.focus({preventScroll:true});read().catch(showError);});
+ $('fabChatClose')?.addEventListener('click',closePanel);
  function openSupportRequest(event){
   panel.classList.remove('open');
   if(identity==='guest'){event.preventDefault();sessionStorage.setItem('pawpal_redirect_after_login','/user#support-create');location.assign('/login');}
  }
  $('fabSupportRequestLink')?.addEventListener('click',openSupportRequest);
- const supportBoundary=$('fabSupportBoundary'),supportToggleBtn=$('fabSupportToggleBtn'),supportBar=$('fabSupportBoundaryBar');
- function toggleSupportBoundary(force){if(!supportBoundary)return;const willCollapse=typeof force==='boolean'?force:!supportBoundary.classList.contains('is-collapsed');supportBoundary.classList.toggle('is-collapsed',willCollapse);if(supportToggleBtn){supportToggleBtn.setAttribute('aria-expanded',String(!willCollapse));supportToggleBtn.title=willCollapse?'Mở rộng thông báo':'Thu gọn thông báo';}sessionStorage.setItem('pawpal_fab_boundary_collapsed',willCollapse?'1':'0');}
- supportToggleBtn?.addEventListener('click',e=>{e.stopPropagation();toggleSupportBoundary();});
- supportBar?.addEventListener('click',()=>toggleSupportBoundary());
- if(sessionStorage.getItem('pawpal_fab_boundary_collapsed')==='1')toggleSupportBoundary(true);
- document.addEventListener('keydown',event=>{if(event.key==='Escape'&&panel.classList.contains('open')){panel.classList.remove('open');$('fabAiBtn')?.focus();}});
- $('fabChatExpand')?.addEventListener('click',()=>panel.classList.toggle('expanded'));
+ const supportBoundary=$('fabSupportBoundary'),supportToggleBtn=$('fabSupportToggleBtn');
+ function toggleSupportBoundary(collapsed){
+  if(!supportBoundary||!supportToggleBtn)return;
+  const collapse=typeof collapsed==='boolean'?collapsed:!supportBoundary.classList.contains('is-collapsed');
+  supportBoundary.classList.toggle('is-collapsed',collapse);
+  $('fabSupportBoundaryBody').hidden=collapse;
+  supportToggleBtn.setAttribute('aria-expanded',String(!collapse));
+  sessionStorage.setItem('pawpal_fab_boundary_collapsed',collapse?'1':'0');
+ }
+ supportToggleBtn?.addEventListener('click',()=>toggleSupportBoundary());
+ if(sessionStorage.getItem('pawpal_fab_boundary_collapsed')==='0')toggleSupportBoundary(false);
+ document.addEventListener('keydown',event=>{if(event.key==='Escape'&&panel.classList.contains('open'))closePanel();});
+ $('fabChatExpand')?.addEventListener('click',event=>{
+  const expanded=panel.classList.toggle('expanded');
+  const label=expanded?'Thu gọn khung chat':'Mở rộng khung chat';
+  event.currentTarget.setAttribute('aria-pressed',String(expanded));
+  event.currentTarget.setAttribute('aria-label',label);event.currentTarget.title=label;
+ });
  $('fabChatNewBtn')?.addEventListener('click',fresh);$('fabHistoryNewBtn')?.addEventListener('click',fresh);$('fabChatHistoryBtn')?.addEventListener('click',()=>{historyPage=0;history();});
  $('fabHistoryBackBtn')?.addEventListener('click',()=>{$('fabChatHistoryView').style.display='none';$('fabChatMainView').style.display='flex';});
  $('fabHandoverBtn')?.addEventListener('click',async()=>{if(busy)return;if(identity==='guest'&&status!=='waiting_agent'){membershipPrompt();return;}if(pendingHandoff()){await resumeHandoff();return;}const stamp=epoch;busy=true;syncControls();try{await ensure();current(stamp);await api('public_mode',{conversationId:active,mode:status==='waiting_agent'?'bot_handling':'waiting_agent'});current(stamp);await read(true);}catch(error){showError(error);}finally{if(stamp===epoch){busy=false;syncControls();}}});
  send.addEventListener('click',submit);input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit();}});
+ input.addEventListener('input',syncControls);
  document.querySelectorAll('.fab-chat-suggest').forEach(b=>b.addEventListener('click',()=>{input.value=b.dataset.prompt||b.textContent;input.focus({preventScroll:true});}));
  if($('fabChatAttachBtn')){$('fabChatAttachBtn').disabled=true;$('fabChatAttachBtn').hidden=true;$('fabChatAttachBtn').textContent='Ảnh';$('fabChatAttachBtn').onclick=()=>{if(identity!=='guest'&&!busy&&!input.disabled)initChatMedia().catch(showError);};}
  window.addEventListener('scroll',()=>$('fabBookingBtn')?.classList.toggle('visible',scrollY>400),{passive:true});

@@ -131,14 +131,13 @@
             actionButtonsContainer.innerHTML = '';
             if (['pending', 'cho_xac_nhan'].includes(booking.status)) {
                 actionButtonsContainer.innerHTML = `
-                    ${booking.requestedStaffId&&['pending','awaiting_customer'].includes(booking.staffConfirmationStatus)?`<button type="button" class="admin-btn admin-btn-primary btn-action-change" data-booking-id="${booking.id}">Phân công KTV</button>`:`<button type="button" class="admin-btn admin-btn-primary btn-action-confirm" data-booking-id="${booking.id}">Xác nhận lịch</button>`}
+                    ${booking.requestedStaffId&&['pending','awaiting_customer'].includes(booking.staffConfirmationStatus)?`<button type="button" class="admin-btn admin-btn-primary btn-action-change" data-staff-planning data-booking-id="${booking.id}">Phân công KTV</button>`:`<button type="button" class="admin-btn admin-btn-primary btn-action-confirm" data-booking-id="${booking.id}">Xác nhận lịch</button>`}
                     <button type="button" class="admin-btn admin-btn-danger btn-action-cancel" data-booking-id="${booking.id}">Hủy lịch hẹn</button>
                 `;
             } else if (['confirmed', 'da_xac_nhan'].includes(booking.status)) {
                 actionButtonsContainer.innerHTML = `
                     <button type="button" class="admin-btn admin-btn-primary btn-action-checkin" data-booking-id="${booking.id}">Tiếp nhận bé</button>
                     <button type="button" class="admin-btn admin-btn-secondary btn-action-intake" data-booking-id="${booking.id}">Biên bản an toàn</button>
-                    <button type="button" class="admin-btn admin-btn-secondary btn-action-change" data-booking-id="${booking.id}">Đổi KTV</button>
                     <button type="button" class="admin-btn admin-btn-danger btn-action-cancel" data-booking-id="${booking.id}">Hủy lịch</button>
                 `;
             } else if (['checked_in', 'da_check_in', 'accepted', 'da_tiep_nhan'].includes(booking.status)) {
@@ -176,9 +175,8 @@
             if (btnCheckin) {
                 btnCheckin.addEventListener('click', () => {
                     const checkinAction = async () => {
-                        if (PawpalServices.subtabs.bookings?.updateBookingStatus) {
-                            await PawpalServices.subtabs.bookings.updateBookingStatus(booking.id, 'checked_in');
-                        }
+                        const saved = await PawpalServices.subtabs.bookings?.updateBookingStatus(booking.id, 'checked_in');
+                        if (!saved) return;
                         booking.status = 'checked_in';
                         renderBookingDetail(booking.id);
                     };
@@ -241,7 +239,7 @@
             if (btnChange) {
                 btnChange.addEventListener('click', () => {
                     if (PawpalServices.subtabs.bookings?.openChangeStaffModal) {
-                        PawpalServices.subtabs.bookings.openChangeStaffModal(booking.id);
+                        PawpalServices.subtabs.bookings.openChangeStaffModal(booking.id, { planning: btnChange.hasAttribute('data-staff-planning') });
                     }
                 });
             }
@@ -255,13 +253,9 @@
         // Gắn nút đổi KTV cạnh dòng thông tin KTV
         const btnQuickChangeStaff = document.getElementById('btnDetailQuickChangeStaff');
         if (btnQuickChangeStaff) {
-            btnQuickChangeStaff.hidden=false;
-            btnQuickChangeStaff.disabled = !['pending', 'confirmed', 'checked_in', 'in_progress', 'da_xac_nhan', 'da_check_in', 'dang_thuc_hien'].includes(booking.status);
-            btnQuickChangeStaff.onclick = () => {
-                if (PawpalServices.subtabs.bookings?.openChangeStaffModal) {
-                    PawpalServices.subtabs.bookings.openChangeStaffModal(booking.id);
-                }
-            };
+            const actions = PawpalServices.subtabs.bookings;
+            btnQuickChangeStaff.hidden = !actions?.canChangeStaff?.(booking.status);
+            btnQuickChangeStaff.onclick = btnQuickChangeStaff.hidden ? null : () => actions.openChangeStaffModal(booking.id);
         }
 
         // Cập nhật thông tin dịch vụ

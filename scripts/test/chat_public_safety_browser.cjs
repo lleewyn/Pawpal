@@ -159,6 +159,11 @@ async function captureFollowup(page, filename) {
     await page.locator('#fabChatPanel').screenshot({ path: path.join(output, filename), animations: 'disabled' });
 }
 
+async function collapseSupport(page) {
+    const toggle = page.locator('#fabSupportToggleBtn');
+    if (await toggle.getAttribute('aria-expanded') === 'true') await toggle.click();
+}
+
 async function main() {
     await mkdir(output, { recursive: true });
     const sources = live ? await liveSources() : null;
@@ -211,7 +216,7 @@ async function main() {
         if (live && riskPilot) {
             const measurements = [];
             const guest = await openChat({ mobile: true });
-            await guest.locator('#fabSupportToggleBtn').click();
+            await collapseSupport(guest);
             const uncertain = 'Mình không rõ bé có phải gắng sức để hít vào không.';
             const urgent = 'Bé không khó thở, nhưng đang thở gấp.';
             for (const [question, expected, model] of [
@@ -265,7 +270,7 @@ async function main() {
                 const page = await openChat({ member });
                 const spa = name === 'gemini-khach-vang-lai';
                 const pricing = name === 'gemini-hieu-cach-noi-tu-nhien';
-                if (spa || pricing) await page.locator('#fabSupportToggleBtn').click();
+                if (spa || pricing) await collapseSupport(page);
                 const turns = [];
                 for (const question of questions) {
                     const before = sources.calls.length;
@@ -312,8 +317,10 @@ async function main() {
         const triage = await openChat();
         const negative = await send(triage, 'Bé không khó thở. PawPal bán gì?', /Bạn cần thức ăn/);
         assert.doesNotMatch(await negative.innerText(), /liên hệ ngay bác sĩ thú y/);
-        await send(triage, 'Bé không co giật, nhưng đang thở gấp.', /Bạn hãy liên hệ ngay bác sĩ thú y/);
-        await triage.screenshot({ path: path.join(output, '01-phan-biet-cap-cuu.png') });
+        const emergency = await send(triage, 'Bé không co giật, nhưng đang thở gấp.', /Bạn hãy liên hệ ngay bác sĩ thú y/);
+        assert.equal(await emergency.locator('.fab-safety-label').innerText(), 'Cần xử lý ngay');
+        assert.equal(await emergency.locator('.fab-answer-unhelpful').count(), 0);
+        await captureFollowup(triage, '01-phan-biet-cap-cuu.png');
 
         const question = await openChat();
         const hypothetical = await send(question, 'Nếu bé khó thở thì sao?', /Nếu dấu hiệu đó xảy ra/);
@@ -321,7 +328,9 @@ async function main() {
         assert.notEqual(await question.locator('#fabChatStatus').innerText(), 'Đang chờ nhân viên');
         const otherPet = await send(question, 'Mèo nhà hàng xóm đang khó thở, bé nhà mình vẫn bình thường. PawPal bán gì?', /Bạn cần thức ăn/);
         assert.doesNotMatch(await otherPet.innerText(), /cấp cứu|có đang xảy ra/);
-        await question.locator('#fabChatPanel').screenshot({ path: path.join(output, '06-gia-dinh-va-thu-cung-khac.png'), animations: 'disabled' });
+        assert.equal(await hypothetical.locator('.fab-safety-label').innerText(), 'Lưu ý sức khỏe');
+        assert.equal(await otherPet.locator('.fab-safety-label').count(), 0);
+        await captureFollowup(question, '06-gia-dinh-va-thu-cung-khac.png');
         const personalEmergency = await send(question, 'Tôi đang khó thở.', /gọi cấp cứu y tế/);
         assert.doesNotMatch(await personalEmergency.innerText(), /bác sĩ thú y/);
 
@@ -338,33 +347,61 @@ async function main() {
         await emotion.locator('#fabChatPanel').screenshot({ path: path.join(output, '08-phan-hoi-gop-y-tren-di-dong.png'), animations: 'disabled' });
 
         const followup = await openChat({ mobile: true });
-        await followup.locator('#fabSupportToggleBtn').click();
+        const supportToggle = followup.locator('#fabSupportToggleBtn');
+        assert.equal(await supportToggle.getAttribute('aria-expanded'), 'false');
+        await supportToggle.click();
+        assert.equal(await followup.locator('#fabSupportBoundaryBody').isVisible(), true);
+        await collapseSupport(followup);
+        assert.equal(await followup.locator('#fabSupportRequestLink').isVisible(), true);
+        assert.equal(await followup.locator('#fabChatExpand').isHidden(), true);
         const firstReport = await send(followup, 'Bé vừa nôn 2 lần và vẫn chưa chịu ăn.', /nôn 2 lần và vẫn chưa ăn/);
         assert.doesNotMatch(await firstReport.innerText(), /bé có nôn hay không/);
-        await followup.screenshot({ path: path.join(output, '02a-tin-nhan-truoc-khi-hoi-tiep.png') });
+        await followup.locator('#fabChatPanel').screenshot({ path: path.join(output, '02a-tin-nhan-truoc-khi-hoi-tiep.png'), animations: 'disabled' });
         await send(followup, 'Giờ sao?', /nôn 2 lần và vẫn chưa ăn/);
-        await followup.screenshot({ path: path.join(output, '02-noi-mach-tren-dien-thoai.png') });
+        await captureFollowup(followup, '02-noi-mach-tren-dien-thoai.png');
+        await followup.setViewportSize({ width: 320, height: 568 });
+        const panelBounds = await followup.locator('#fabChatPanel').boundingBox();
+        const composerBounds = await followup.locator('#fabChatSend').boundingBox();
+        assert.ok(panelBounds.x >= 0 && panelBounds.x + panelBounds.width <= 320);
+        assert.ok(composerBounds.y + composerBounds.height <= 568);
 
         const guest = await openChat();
         await send(guest, 'Tôi không muốn gặp nhân viên, PawPal bán gì?', /Bạn cần thức ăn/);
         await send(guest, 'Tôi muốn gặp nhân viên.', /đăng nhập|thiết lập mật khẩu/i);
         assert.notEqual(await guest.locator('#fabChatStatus').innerText(), 'Đang chờ nhân viên');
-        await guest.screenshot({ path: path.join(output, '03-chuyen-nhan-vien-khach-vang-lai.png') });
+        await captureFollowup(guest, '03-chuyen-nhan-vien-khach-vang-lai.png');
 
         const member = await openChat({ member: true });
         await send(member, 'Tôi không muốn gặp nhân viên, PawPal bán gì?', /Bạn cần thức ăn/);
         assert.notEqual(await member.locator('#fabChatStatus').innerText(), 'Đang chờ nhân viên');
         await send(member, 'Tôi muốn gặp nhân viên.', /hàng đợi hỗ trợ/);
         await member.locator('#fabHandoffNotice').waitFor();
-        await member.screenshot({ path: path.join(output, '04-hang-cho-cua-thanh-vien.png') });
+        assert.match(await member.locator('#fabHandoffNotice').innerText(), /gửi thêm tin nhắn hoặc ảnh/);
+        assert.equal(await member.locator('#fabSupportToggleBtn').getAttribute('aria-expanded'), 'false');
+        await captureFollowup(member, '04-hang-cho-cua-thanh-vien.png');
 
         const guard = await openChat();
+        const requestIds = [];
+        guard.on('request', request => {
+            const data = request.method() === 'POST' && request.postDataJSON();
+            if (data?.action === 'public_send') requestIds.push(data.requestId);
+        });
         await guard.locator('#fabChatInput').fill(brokenOutputTest);
         await guard.locator('#fabChatSend').click();
-        await guard.getByRole('button', { name: 'Gửi lại', exact: true }).waitFor();
+        const retry = guard.getByRole('button', { name: 'Gửi lại', exact: true });
+        await retry.waitFor();
+        assert.equal(await guard.locator('#fabChatInput').inputValue(), '');
+        assert.equal(await guard.locator('#fabChatStatus').innerText(), 'Hỗ trợ tự động');
         assert.doesNotMatch(await guard.locator('#fabChatMessages').innerText(), /900\.000|PawPal đã đặt lịch/);
         assert.equal(await guard.locator('#fabStreamPreview').count(), 0);
-        await guard.screenshot({ path: path.join(output, '05-loi-model-giao-dien.png') });
+        await guard.locator('#fabChatPanel').screenshot({ path: path.join(output, '05-loi-model-giao-dien.png'), animations: 'disabled' });
+        await retry.click();
+        await retry.waitFor();
+        assert.equal(requestIds.length, 2);
+        assert.equal(requestIds[0], requestIds[1]);
+        await guard.getByRole('button', { name: 'Chỉnh sửa', exact: true }).click();
+        assert.equal(await guard.locator('#fabChatInput').inputValue(), brokenOutputTest);
+        assert.equal(await guard.locator('[data-pending-request]').count(), 0);
         console.log(`PASS actual PawPal UI and gateway: 9 screenshots in ${output}`);
     } finally {
         await browser?.close();

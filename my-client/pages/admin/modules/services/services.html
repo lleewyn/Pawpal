@@ -189,7 +189,7 @@
 <span class="info-label">Kỹ thuật viên</span>
 <span class="info-value svc-inline-90629753" style="display: flex;">
 <span id="detailBookingStaffText">Chưa phân công</span>
-<button class="btn-text-action" id="btnDetailQuickChangeStaff" type="button">Đổi KTV</button>
+<button class="btn-text-action" id="btnDetailQuickChangeStaff" type="button" hidden>Đổi KTV</button>
 </span>
 </div>
 <div class="info-pair">
@@ -1328,39 +1328,28 @@
 <div class="admin-modal-card svc-inline-4668bbfc">
 <div class="modal-header-clean">
 <div>
-<div class="modal-title-clean">Điều phối kỹ thuật viên phụ trách</div>
-<div class="svc-inline-cdb83ce1" id="changeStaffBookingMeta">
-                        Mã ca: BKG-1001 (Miu Con) • KTV hiện tại: Ngọc Anh
-                    </div>
+<div class="modal-title-clean">Đổi kỹ thuật viên phụ trách</div>
 </div>
 <button class="modal-btn-close-text" data-close-modal="modalChangeStaff" id="btnCloseChangeStaff" type="button">Đóng</button>
 </div>
 <form class="modal-body-clean" id="formChangeStaff" novalidate="" onsubmit="return false;">
 <div class="form-group-item">
 <label class="form-label-clean" id="changeStaffCurrentLabel">Kỹ thuật viên hiện tại</label>
-<div class="svc-inline-89b5c6c5" id="changeStaffCurrentName">
-                        Ngọc Anh
-                    </div>
+<div class="svc-inline-89b5c6c5" id="changeStaffCurrentName"></div>
 </div>
 <div class="form-group-item">
-<label class="form-label-clean">Chọn kỹ thuật viên tiếp nhận mới <span class="svc-inline-55f4b7c7">*</span></label>
+<label class="form-label-clean" for="changeStaffSelectSearch">Kỹ thuật viên mới <span class="svc-inline-55f4b7c7">*</span></label>
 <select class="admin-select" id="changeStaffSelect" required="">
 <option value="">-- Chọn KTV mới --</option>
 </select>
 <div class="svc-inline-58aaa0b2" id="changeStaffWorkloadHint" style="display: none;"></div>
+<div id="changeStaffPickerStatus" role="status"></div>
 </div>
 <div class="form-group-item"><label class="form-label-clean" for="changeStaffReasonSelect">Lý do điều chuyển nhân sự <span style="color:#DC2626">*</span></label><select class="admin-select" id="changeStaffReasonSelect" required><option value="">-- Chọn lý do điều phối --</option><option value="KTV bận ca khẩn cấp">KTV bận ca khẩn cấp</option><option value="Bé cần KTV tay nghề cao hơn">Bé cần KTV tay nghề cao hơn</option><option value="Khách quen yêu cầu đổi KTV">Khách quen yêu cầu đổi KTV</option><option value="Điều phối cân bằng tải ca trực">Điều phối cân bằng tải ca trực</option></select></div>
-<div class="form-group-item">
-<label class="form-label-clean">Phạm vi bàn giao ca dịch vụ</label>
-<div class="svc-inline-a8993bf7" style="display: flex;">
-<label class="intake-check-item">
-<input checked="" name="changeStaffScope" type="radio" value="next_steps"/> Người mới phụ trách các công việc tiếp theo; nhật ký cũ giữ nguyên người thực hiện
-                        </label>
-</div>
-</div>
+<p class="form-label-clean" id="changeStaffScopeNote" hidden>Kỹ thuật viên mới phụ trách các bước tiếp theo. Nhật ký cũ giữ nguyên người thực hiện.</p>
 <div class="modal-footer-clean">
 <button class="admin-btn admin-btn-secondary" data-close-modal="modalChangeStaff" id="btnCancelChangeStaff" type="button">Hủy</button>
-<button class="admin-btn admin-btn-primary" id="btnSubmitChangeStaff" type="button">Xác nhận điều chuyển KTV</button>
+<button class="admin-btn admin-btn-primary" id="btnSubmitChangeStaff" type="button">Lưu thay đổi</button>
 </div>
 </form>
 </div>

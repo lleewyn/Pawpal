@@ -82,7 +82,7 @@
         var rootPath = getRootPath();
         if (!document.querySelector('script[src*="fab.js"]')) {
             var fabScript = document.createElement('script');
-            fabScript.src = rootPath + 'components/fab/fab.js?v=20261127_chat_scroll_2';
+            fabScript.src = rootPath + 'components/fab/fab.js?v=20261206_chat_review';
             fabScript.defer = true;
             document.head.appendChild(fabScript);
         }
@@ -220,7 +220,7 @@
         console.log('[components.js] root detected:', root);
         injectComponent('site-header', root + 'components/header/header.html');
         injectComponent('site-footer', root + 'components/footer/footer.html?v=20261031_store');
-        injectComponent('site-fab', root + 'components/fab/fab.html?v=20261127_chat_scroll_2');
+        injectComponent('site-fab', root + 'components/fab/fab.html?v=20261206_chat_review');
         injectComponent('user-sidebar', root + 'components/user-sidebar/user-sidebar.html');
         
         initLucideIcons();

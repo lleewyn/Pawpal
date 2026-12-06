@@ -3757,6 +3757,12 @@
     max-width: 95vw;
 }
 
+#changeStaffPickerStatus:not(:empty) {
+    margin-top: 6px;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
 .services-module .svc-inline-4b3680e9.svc-inline-4b3680e9.svc-inline-4b3680e9.svc-inline-4b3680e9 {
     border-top: 1px solid var(--border-neutral);
     margin-top: 6px;

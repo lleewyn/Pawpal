@@ -28,8 +28,10 @@ const {chromium}=require('D:/Aboutme/Pawpal-infra/browser-check/node_modules/pla
   await p.fill('#fabChatInput','Nháp tiếp theo');await p.evaluate(()=>{hold=false;release();});await p.waitForFunction(()=>!document.querySelector('#fabChatSend').disabled);
   assert.equal(await p.locator('.fab-chat-bubble--user').count(),1);assert.equal(await p.locator('.fab-send-state').count(),0);assert.equal(await p.inputValue('#fabChatInput'),'Nháp tiếp theo');
   await p.evaluate(()=>{failSend=true;});await p.fill('#fabChatInput','Câu hỏi lỗi');await p.click('#fabChatSend');await p.getByRole('button',{name:'Gửi lại',exact:true}).waitFor();
-  assert.equal(await p.inputValue('#fabChatInput'),'Câu hỏi lỗi');assert.equal(await p.locator('#fabChatMessages').getAttribute('aria-busy'),'false');
-  await p.fill('#fabChatInput','Giữ nháp khác');await p.getByRole('button',{name:'Gửi lại',exact:true}).click();await p.waitForFunction(()=>!document.querySelector('#fabChatSend').disabled);
+  assert.equal(await p.inputValue('#fabChatInput'),'');assert.equal(await p.locator('#fabChatMessages').getAttribute('aria-busy'),'false');
+  assert.match(await p.locator('[data-pending-request]').innerText(),/Câu hỏi lỗi/);
+  await p.fill('#fabChatInput','Giữ nháp khác');assert.equal(await p.getByRole('button',{name:'Chỉnh sửa',exact:true}).isDisabled(),true);
+  await p.getByRole('button',{name:'Gửi lại',exact:true}).click();await p.waitForFunction(()=>!document.querySelector('#fabChatSend').disabled);
   assert.equal(await p.inputValue('#fabChatInput'),'Giữ nháp khác');assert.equal(await p.locator('.fab-chat-bubble--user').count(),2);
   assert.equal(await p.evaluate(()=>{const r=calls.filter(x=>x.action==='public_send'&&x.question==='Câu hỏi lỗi');return r.length===2&&r[0].requestId===r[1].requestId;}),true);
   await p.evaluate(()=>{failRead=true;});await p.fill('#fabChatInput','Đã gửi nhưng đọc lỗi');await p.click('#fabChatSend');await p.waitForFunction(()=>!document.querySelector('#fabChatSend').disabled);

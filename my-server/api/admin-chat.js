@@ -203,7 +203,7 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
     if(token){const result=await service.auth.getUser(token);if(result.error||!result.data.user)return fail(401,'Phiên đăng nhập đã hết hạn.');user=result.data.user;const result2=await service.from('customer').select('id').eq('auth_user_id',user.id).eq('customer_status','active').maybeSingle();if(result2.error)throw result2.error;customer=result2.data;if(!customer)return fail(403,'Chưa xác nhận được tài khoản khách hàng.');}
     if(!customer&&hash){const {data,error}=await service.from('guest_session').select('id').eq('token_hash',hash).is('revoked_at',null).gt('expires_at',new Date().toISOString()).maybeSingle();if(error)throw error;guest=data;}
     if(!customer&&!hash)return fail(401,'Cần phiên khách hợp lệ.');
-    const membershipMessage='PawPal hiểu bạn muốn trao đổi trực tiếp với nhân viên. Bạn [đăng nhập](/login) hoặc thiết lập mật khẩu thành viên để tiếp tục nhé. Nội dung đã trao đổi vẫn được giữ. Nếu bạn gặp khó khăn khi đăng nhập hoặc cần phản ánh thanh toán, bạn có thể gửi thông tin qua mục [Liên hệ](/contact).';
+    const membershipMessage='Để trao đổi trực tiếp với nhân viên, bạn [đăng nhập](/login) hoặc thiết lập mật khẩu thành viên. Hội thoại này sẽ được giữ. Nếu gặp khó khăn khi đăng nhập hoặc cần phản ánh thanh toán, bạn có thể gửi thông tin qua mục [Liên hệ](/contact).';
     let eligible;
     async function canHandoff(){if(eligible!==undefined)return eligible;if(!customer)return eligible=false;const result=await service.rpc('public_chat_membership',{p_auth:user.id});if(result.error)throw result.error;return eligible=result.data===true;}
     if(payload.action==='public_claim'){
@@ -382,7 +382,7 @@ function createHandler({verify=verifyStaffCaller,generateReply=generate,serviceC
       reply='PawPal xin lỗi vì để bạn phải chờ lâu. Bạn cho PawPal biết bạn đang cần hỗ trợ về đơn hàng, lịch hẹn hay dịch vụ nào để mình kiểm tra ngay nhé?';
       understood=false;
      }else if(evaluation.shouldHandover){
-      reply='PawPal đã chuyển cuộc trò chuyện sang hàng đợi hỗ trợ. Khi có nhân viên tiếp nhận, họ có thể đọc phần bạn đã trao đổi.';
+      reply='PawPal đã đưa cuộc trò chuyện vào hàng đợi hỗ trợ. Nhân viên sẽ xem các tin nhắn bạn đã gửi khi tiếp nhận.';
       if(assets.length)reply='PawPal đã nhận ảnh và chuyển hội thoại sang chờ nhân viên xem. Trợ lý tự động chưa phân tích nội dung ảnh.';
       if(membershipRequired){
        if(evaluation.isToxic&&!requestedStaff&&evaluation.riskType==='none'){
